@@ -1,0 +1,6 @@
+policy_version: 1
+inactivity_months: 6
+user_scope: all            # or a list of Jellyfin user IDs; excluded users appear on the report
+protect_favorites: true
+protect_in_progress: true
+max_evidence_age_hours: 48
