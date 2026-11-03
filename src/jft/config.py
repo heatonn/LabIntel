@@ -61,6 +61,9 @@ class Policy(BaseModel):
     # A mixed-content library is scanned only when named here (Movie items only).
     libraries: Literal["all"] | list[str] = "all"
     user_scope: Literal["all"] | list[str] = "all"
+    # 4K files (2160p or taller) cost far more space, so they get a shorter window.
+    uhd_inactivity_months: int = Field(default=3, ge=1)
+    uhd_min_height: int = Field(default=2160, ge=1)
     protect_favorites: bool = True
     protect_in_progress: bool = True
     max_evidence_age_hours: int = Field(default=48, ge=1)

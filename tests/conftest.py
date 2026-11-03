@@ -33,6 +33,9 @@ def movie_item(item_id: str, name: str | None = None, **user_data) -> dict:
     item["MediaSources"][0]["Id"] = f"src-{item_id}"
     n = _number(item_id)
     item["ProviderIds"] = {"Imdb": f"tt{n:07d}", "Tmdb": str(1000 + n)}
+    item["Path"] = item["MediaSources"][0]["Path"] = (
+        f"/media/movies/Movie {item_id}/Movie {item_id}.mkv"
+    )
     item["UserData"] = {
         "PlaybackPositionTicks": 0,
         "PlayCount": 0,
@@ -118,6 +121,8 @@ def radarr_movie(radarr_id: int, n: int, **overrides) -> dict:
     item["tmdbId"] = 1000 + n
     item["imdbId"] = f"tt{n:07d}"
     item["movieFile"]["movieId"] = radarr_id
+    # Same file name as the matching Jellyfin item, under Radarr's own mount.
+    item["movieFile"]["path"] = f"/data/movies/Movie m{n}/Movie m{n}.mkv"
     item.update(overrides)
     return item
 

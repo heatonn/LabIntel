@@ -18,8 +18,11 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from jft import __version__
+from jft.db.migrate import upgrade
 from jft.db.schema import (
     Base,
+    Exclusion,
+    ExclusionKind,
     Library,
     MediaSource,
     Movie,
@@ -34,6 +37,12 @@ from jft.db.schema import (
 )
 from jft.radarr.fetch import RadarrSnapshot
 from jft.scan import CoverageStatus, Snapshot
+
+
+def _basename(path: str) -> str:
+    """Case-folded final path component, whatever the separator (Radarr and Jellyfin may
+    see the same share through different mounts, so only the file name is comparable)."""
+    return path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
 
 
 @dataclass
@@ -58,7 +67,9 @@ class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.engine = create_engine(f"sqlite:///{self.path}")
-        Base.metadata.create_all(self.engine)
+        # Migrations, not create_all: an existing file is upgraded in place and a database
+        # made before migrations existed is stamped as the initial revision first.
+        self.applied_migrations = upgrade(self.engine)
         self._session_factory = sessionmaker(self.engine, expire_on_commit=False)
 
     @contextmanager
@@ -350,12 +361,16 @@ class Store:
             now = snapshot.fetched_at
             by_tmdb: dict[str, Movie] = {}
             by_imdb: dict[str, Movie] = {}
+            by_filename: dict[str, Movie] = {}
             for movie in s.scalars(select(Movie)).all():
                 ids = movie.provider_ids or {}
                 if ids.get("Tmdb"):
                     by_tmdb.setdefault(str(ids["Tmdb"]), movie)
                 if ids.get("Imdb"):
                     by_imdb.setdefault(str(ids["Imdb"]), movie)
+                for source in movie.media_sources:
+                    if source.path:
+                        by_filename.setdefault(_basename(source.path), movie)
 
             existing = {(r.instance, r.radarr_id): r for r in s.scalars(select(RadarrMovie)).all()}
             ok_instances = {i.name for i in snapshot.instances if i.status == "ok"}
@@ -398,6 +413,11 @@ class Store:
                 if match is None and rec.imdb_id:
                     match = by_imdb.get(rec.imdb_id)
                     how = "imdb" if match else None
+                if match is None and rec.file_path:
+                    # IDs disagree or are absent: fall back to the file's name. A match here
+                    # means Jellyfin and Radarr identified the same file as different films.
+                    match = by_filename.get(_basename(rec.file_path))
+                    how = "filename" if match else None
                 row.movie_id = match.id if match else None
                 row.matched_by = how
                 written += 1
@@ -427,6 +447,47 @@ class Store:
             return RadarrSaveResult(
                 movies_written=written, matched=matched, unmatched=written - matched
             )
+
+    # -- exclusions ----------------------------------------------------------------------
+
+    def add_exclusion(
+        self,
+        jellyfin_item_id: str,
+        kind: ExclusionKind,
+        reason: str | None = None,
+        expires_at: datetime | None = None,
+    ) -> int:
+        """Record a keep rule or snooze for a movie. Toolkit state only."""
+        with self.session() as s:
+            movie = s.scalar(select(Movie).where(Movie.jellyfin_item_id == jellyfin_item_id))
+            if movie is None:
+                raise ValueError(f"no movie with Jellyfin ID {jellyfin_item_id!r}")
+            row = Exclusion(
+                movie_id=movie.id,
+                kind=kind,
+                reason=reason,
+                created_at=datetime.now(UTC),
+                expires_at=expires_at,
+            )
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def remove_exclusions(self, jellyfin_item_id: str) -> int:
+        """Mark every active exclusion for the movie as removed (never deleted)."""
+        with self.session() as s:
+            movie = s.scalar(select(Movie).where(Movie.jellyfin_item_id == jellyfin_item_id))
+            if movie is None:
+                raise ValueError(f"no movie with Jellyfin ID {jellyfin_item_id!r}")
+            rows = s.scalars(
+                select(Exclusion).where(
+                    Exclusion.movie_id == movie.id, Exclusion.removed_at.is_(None)
+                )
+            ).all()
+            for row in rows:
+                row.removed_at = datetime.now(UTC)
+            s.commit()
+            return len(rows)
 
     # -- reading -------------------------------------------------------------------------
 

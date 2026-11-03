@@ -1,5 +1,7 @@
 """Command-line entry point: `jft <command>`."""
 
+from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -9,9 +11,11 @@ from pydantic import ValidationError
 from jft import __version__
 from jft.config import Policy, RadarrSettings, Settings, load_policy
 from jft.db.store import Store
+from jft.facts import load_facts
 from jft.jellyfin.client import JellyfinClient, JellyfinError
 from jft.radarr.client import RadarrClient, RadarrError
 from jft.radarr.fetch import fetch_radarr
+from jft.rules import GIB, Category, Finding, evaluate_all
 from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
 
 DEFAULT_POLICY = Path("policy.yaml")
@@ -228,3 +232,72 @@ def scan(
         typer.echo(radarr_line)
     for warning in snapshot.warnings:
         typer.echo(f"Warning:   {warning}")
+
+
+def _sort_key(f: Finding) -> tuple:
+    # Oldest activity first (never played before anything dated), then largest, then stable.
+    when = f.latest_activity.timestamp() if f.latest_activity else float("-inf")
+    return (when, -f.size_bytes, f.jellyfin_item_id)
+
+
+@app.command()
+def findings(
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+    policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
+    show: Annotated[Category | None, typer.Option(help="List the movies in one category.")] = None,
+    limit: Annotated[int, typer.Option(help="How many to list with --show.")] = 25,
+) -> None:
+    """Apply the cleanup rules to the latest scan and summarise the result.
+
+    Reads the local database only. Nothing is written anywhere.
+    """
+    loaded = _policy(policy)
+    if not db.exists():
+        typer.echo(f"No database at {db}; run `jft scan` first.", err=True)
+        raise typer.Exit(2)
+    store = Store(db)
+    now = datetime.now(UTC)
+    ctx, facts = load_facts(store, loaded, now)
+    if ctx.scan_id is None:
+        typer.echo(f"No completed scan in {db}; run `jft scan` first.", err=True)
+        raise typer.Exit(1)
+    results = evaluate_all(facts, ctx, loaded)
+
+    age_h = (now - ctx.scan_fetched_at).total_seconds() / 3600 if ctx.scan_fetched_at else 0
+    typer.echo(f"Scan:      #{ctx.scan_id} ({ctx.scan_status}), {age_h:.1f} h old")
+    typer.echo(
+        f"Users:     {len(ctx.in_scope_users)} in scope, {len(ctx.excluded_users)} excluded "
+        f"by policy, {len(ctx.missing_users)} gone from server"
+    )
+    typer.echo(
+        f"Policy:    v{loaded.policy_version}, {loaded.inactivity_months}-month window "
+        f"({loaded.uhd_inactivity_months} for 4K); logical bytes, not reclaimable space"
+    )
+    typer.echo("")
+    typer.echo(f"{'Category':<20}{'Movies':>8}{'GiB':>10}")
+    for cat in Category:
+        rows = [f for f in results if f.category is cat]
+        typer.echo(f"{cat.value:<20}{len(rows):>8}{sum(f.size_bytes for f in rows) / GIB:>10.1f}")
+    typer.echo("")
+    reasons = Counter(
+        f.reasons[0]
+        for f in results
+        if f.category in (Category.PROTECTED, Category.INSUFFICIENT_DATA)
+    )
+    if reasons:
+        typer.echo(
+            "Why protected / doubted: " + ", ".join(f"{k} {v}" for k, v in reasons.most_common())
+        )
+    flags = Counter(flag for f in results for flag in f.flags)
+    if flags:
+        typer.echo("Flags: " + ", ".join(f"{k} {v}" for k, v in flags.most_common()))
+
+    if show is not None:
+        chosen = sorted((f for f in results if f.category is show), key=_sort_key)
+        typer.echo("")
+        typer.echo(f"{show.value}: {len(chosen)} movies (showing up to {limit})")
+        for f in chosen[:limit]:
+            year = f" ({f.year})" if f.year else ""
+            flag_text = f"  [{', '.join(f.flags)}]" if f.flags else ""
+            typer.echo(f"- {f.title}{year}{flag_text}")
+            typer.echo(f"    {f.explanation}")

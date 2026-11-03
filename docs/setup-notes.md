@@ -20,6 +20,28 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - Was any movie library ever re-created or re-imported? When? I do not know
 - Was the Jellyfin database ever reset or migrated? When? Migrated about 2 months ago but the server was offline and nothing seemed to change
 
+## Radarr findings (3 Nov 2026, scan #2)
+
+- Radarr HD: 1018 movies (946 with a file), v6.2.1. Radarr 4K: 25 movies (18 with a file).
+- 938 of 951 Jellyfin movies link to a Radarr row. 16 have both an HD and a 4K row
+  (Jellyfin shows 18 with more than one media source, so two multi-version titles are
+  HD-only variants).
+- **Radarr's file import dates cluster in Apr-May 2025**: that is when the existing library
+  was imported into Radarr, not when those files were added. 838 of 951 pairs agree with
+  Jellyfin's `DateCreated` within 30 days; the 113 that differ are all older titles. So for
+  anything that predates Radarr, neither source knows the true add date. Radarr's date errs
+  *later* (safer: it protects for longer); Jellyfin's errs *earlier* (unsafe). The rule in
+  decision 0003 stands: Radarr file date, else `first_seen_at`.
+- **Jellyfin has misidentified several titles.** 13 Jellyfin movies have no Radarr match and
+  13 Radarr files have no Jellyfin match, and most are the same files with different IDs:
+  Jellyfin says "Godzilla, King of the Monsters! (1956)" where Radarr has the 2019 film;
+  "Private House of the SS (1977)" vs Radarr's "House (1977)"; "Mother (2016)" vs "mother!
+  (2017)"; "The Raid (2012)" with two different TMDB ids; "Mechanic: Resurrection", "Her
+  Story", "Seal Team Eight" likely likewise. Three Jellyfin titles have no provider IDs at
+  all (Blacks and UFOs, No Partial Credit, Primetime). Fix in Jellyfin via Identify; the
+  toolkit should match by filename as a fallback and flag `id_mismatch` so the report lists
+  these.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space

@@ -1,0 +1,351 @@
+"""The regression suite for the cleanup rules. Pure: no server, no database."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from dateutil.relativedelta import relativedelta
+
+from jft.config import Policy
+from jft.facts import (
+    EvidenceContext,
+    ExclusionFact,
+    MovieFacts,
+    RadarrFact,
+    SourceFact,
+    UserStateFact,
+)
+from jft.rules import Category, date_added, evaluate
+
+NOW = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
+CUTOFF = NOW - relativedelta(months=6)  # 2026-05-03 12:00
+UHD_CUTOFF = NOW - relativedelta(months=3)
+LONG_AGO = datetime(2023, 6, 14, tzinfo=UTC)
+USERS = ["u1", "u2", "u3"]
+
+
+def policy(**overrides) -> Policy:
+    return Policy(policy_version=1, **overrides)
+
+
+def ctx(**overrides) -> EvidenceContext:
+    base = dict(
+        eval_time=NOW,
+        scan_id=1,
+        scan_status="complete",
+        scan_fetched_at=NOW - timedelta(hours=1),
+        in_scope_users=USERS,
+    )
+    return EvidenceContext(**{**base, **overrides})
+
+
+def state(user: str, **overrides) -> UserStateFact:
+    base = dict(
+        user_id=user,
+        user_name=f"user-{user}",
+        played=False,
+        play_count=0,
+        is_favorite=False,
+        resume_ticks=0,
+        last_played_at=None,
+        observed_scan_id=1,
+    )
+    return UserStateFact(**{**base, **overrides})
+
+
+def played(user: str, when: datetime, **overrides) -> UserStateFact:
+    return state(user, played=True, play_count=1, last_played_at=when, **overrides)
+
+
+def facts(**overrides) -> MovieFacts:
+    base = dict(
+        jellyfin_item_id="m1",
+        title="Example",
+        year=2019,
+        date_created=LONG_AGO,
+        first_seen_at=LONG_AGO,
+        missing_since=None,
+        library_names=["Movies"],
+        sources=[SourceFact(path="/m/Example.mkv", size_bytes=19 * 1024**3, height=1080)],
+        states=[],
+        users_checked=USERS,
+        users_failed=[],
+        exclusions=[],
+        radarr=[
+            RadarrFact(
+                instance="hd",
+                has_file=True,
+                file_added_at=LONG_AGO,
+                added_at=LONG_AGO,
+                file_size=1,
+                resolution=1080,
+                matched_by="tmdb",
+            )
+        ],
+    )
+    return MovieFacts(**{**base, **overrides})
+
+
+# -- the regression list from docs/v0.1-plan.md ---------------------------------------------
+
+
+def test_watched_yesterday_by_one_user_is_protected():
+    f = evaluate(facts(states=[played("u1", NOW - timedelta(days=1))]), ctx(), policy())
+    assert f.category is Category.PROTECTED and f.reasons == ["recent_activity"]
+    assert "user-u1" in f.explanation
+
+
+def test_old_favorite_is_protected():
+    f = evaluate(facts(states=[played("u2", LONG_AGO, is_favorite=True)]), ctx(), policy())
+    assert f.category is Category.PROTECTED and f.reasons == ["favorite"]
+
+
+def test_added_two_months_ago_never_played_is_protected():
+    recent = NOW - relativedelta(months=2)
+    f = evaluate(
+        facts(
+            radarr=[
+                RadarrFact(
+                    instance="hd",
+                    has_file=True,
+                    file_added_at=recent,
+                    added_at=recent,
+                    file_size=1,
+                    resolution=1080,
+                    matched_by="tmdb",
+                )
+            ]
+        ),
+        ctx(),
+        policy(),
+    )
+    assert f.category is Category.PROTECTED and f.reasons == ["recently_added"]
+    assert f.date_added == recent and f.date_added_source == "radarr"
+
+
+def test_added_two_years_ago_never_played_is_never_played():
+    f = evaluate(facts(), ctx(), policy())
+    assert f.category is Category.NEVER_PLAYED
+    assert "3 checked users" in f.explanation and "19.0 GiB" in f.explanation
+
+
+def test_stale_resume_position_is_protected():
+    f = evaluate(facts(states=[state("u3", resume_ticks=5_000_000_000)]), ctx(), policy())
+    assert f.category is Category.PROTECTED and f.reasons == ["in_progress"]
+
+
+def test_exactly_on_the_cutoff_is_protected_one_second_earlier_is_not():
+    on = evaluate(facts(states=[played("u1", CUTOFF)]), ctx(), policy())
+    before = evaluate(facts(states=[played("u1", CUTOFF - timedelta(seconds=1))]), ctx(), policy())
+    assert on.category is Category.PROTECTED
+    assert before.category is Category.REVIEW_CLEANUP and before.reasons == ["inactive"]
+    assert before.cutoff == CUTOFF
+
+
+@pytest.mark.parametrize(
+    ("eval_time", "expected_cutoff"),
+    [
+        (datetime(2026, 8, 31, tzinfo=UTC), datetime(2026, 2, 28, tzinfo=UTC)),  # non-leap
+        (datetime(2028, 8, 31, tzinfo=UTC), datetime(2028, 2, 29, tzinfo=UTC)),  # leap year
+        (datetime(2026, 3, 31, tzinfo=UTC), datetime(2025, 9, 30, tzinfo=UTC)),  # month end
+    ],
+)
+def test_calendar_month_cutoff_handles_month_ends(eval_time, expected_cutoff):
+    f = evaluate(facts(), ctx(eval_time=eval_time, scan_fetched_at=eval_time), policy())
+    assert f.cutoff == expected_cutoff
+
+
+def test_play_count_without_a_date_is_insufficient_data():
+    f = evaluate(facts(states=[state("u1", played=True, play_count=3)]), ctx(), policy())
+    assert f.category is Category.INSUFFICIENT_DATA
+    assert "playback_without_date" in f.reasons
+
+
+def test_failed_user_request_is_insufficient_data_never_cleanup():
+    f = evaluate(
+        facts(states=[played("u1", LONG_AGO)], users_checked=["u1", "u2"], users_failed=["u3"]),
+        ctx(),
+        policy(),
+    )
+    assert f.category is Category.INSUFFICIENT_DATA and "coverage_failed" in f.reasons
+
+
+def test_expired_snooze_no_longer_protects():
+    expired = ExclusionFact(
+        kind="snooze", reason="later", created_at=LONG_AGO, expires_at=NOW - timedelta(days=1)
+    )
+    live = ExclusionFact(
+        kind="snooze", reason="later", created_at=LONG_AGO, expires_at=NOW + timedelta(days=1)
+    )
+    assert evaluate(facts(exclusions=[expired]), ctx(), policy()).category is Category.NEVER_PLAYED
+    f = evaluate(facts(exclusions=[live]), ctx(), policy())
+    assert f.category is Category.PROTECTED and f.reasons == ["snooze"]
+
+
+def test_keep_rule_beats_everything():
+    keep = ExclusionFact(
+        kind="keep", reason="family favourite", created_at=LONG_AGO, expires_at=None
+    )
+    f = evaluate(facts(exclusions=[keep], states=[played("u1", LONG_AGO)]), ctx(), policy())
+    assert f.category is Category.PROTECTED and f.reasons == ["keep"]
+    assert "family favourite" in f.explanation
+
+
+def test_excluded_user_is_flagged_not_dropped_silently():
+    f = evaluate(facts(), ctx(excluded_users=["u9"]), policy())
+    assert "users_excluded" in f.flags
+
+
+# -- rules added from setup-notes -----------------------------------------------------------
+
+
+def test_uhd_gets_the_shorter_window():
+    four_months_ago = NOW - relativedelta(months=4)
+    uhd = facts(
+        sources=[SourceFact(path="/m/x.mkv", size_bytes=60 * 1024**3, height=2160)],
+        states=[played("u1", four_months_ago)],
+    )
+    hd = facts(states=[played("u1", four_months_ago)])
+    f_uhd, f_hd = evaluate(uhd, ctx(), policy()), evaluate(hd, ctx(), policy())
+    assert f_hd.category is Category.PROTECTED  # inside 6 months
+    assert f_uhd.category is Category.REVIEW_CLEANUP  # outside 3 months
+    assert f_uhd.is_uhd and f_uhd.window_months == 3 and f_uhd.cutoff == UHD_CUTOFF
+    assert "uhd" in f_uhd.flags
+
+
+def test_uhd_detected_from_radarr_resolution_too():
+    f = evaluate(
+        facts(
+            radarr=[
+                RadarrFact(
+                    instance="4k",
+                    has_file=True,
+                    file_added_at=LONG_AGO,
+                    added_at=LONG_AGO,
+                    file_size=1,
+                    resolution=2160,
+                    matched_by="tmdb",
+                )
+            ]
+        ),
+        ctx(),
+        policy(),
+    )
+    assert f.is_uhd
+
+
+def test_multi_version_and_id_mismatch_are_flags_only():
+    two = facts(
+        sources=[
+            SourceFact(path="/a.mkv", size_bytes=1, height=1080),
+            SourceFact(path="/b.mkv", size_bytes=2, height=1080),
+        ],
+        radarr=[
+            RadarrFact(
+                instance="hd",
+                has_file=True,
+                file_added_at=LONG_AGO,
+                added_at=LONG_AGO,
+                file_size=1,
+                resolution=1080,
+                matched_by="filename",
+            )
+        ],
+    )
+    f = evaluate(two, ctx(), policy())
+    assert f.category is Category.NEVER_PLAYED
+    assert {"multi_version", "id_mismatch"} <= set(f.flags)
+    assert f.size_bytes == 3
+
+
+def test_unmanaged_when_no_radarr_row_and_date_falls_back_to_first_seen():
+    f = evaluate(facts(radarr=[]), ctx(), policy())
+    assert "unmanaged" in f.flags
+    assert f.date_added == LONG_AGO and f.date_added_source == "first_seen"
+
+
+def test_jellyfin_date_created_is_never_used_as_the_added_date():
+    """DateCreated two years earlier than Radarr's import must not make a title look old."""
+    recent = NOW - relativedelta(months=1)
+    f = evaluate(
+        facts(
+            date_created=LONG_AGO,
+            radarr=[
+                RadarrFact(
+                    instance="hd",
+                    has_file=True,
+                    file_added_at=recent,
+                    added_at=recent,
+                    file_size=1,
+                    resolution=1080,
+                    matched_by="tmdb",
+                )
+            ],
+        ),
+        ctx(),
+        policy(),
+    )
+    assert f.category is Category.PROTECTED and f.reasons == ["recently_added"]
+    assert "date_created_earlier" in f.flags
+
+
+def test_date_added_prefers_earliest_radarr_file_date():
+    a = RadarrFact(
+        instance="hd",
+        has_file=True,
+        file_added_at=NOW - relativedelta(months=8),
+        added_at=None,
+        file_size=1,
+        resolution=1080,
+        matched_by="tmdb",
+    )
+    b = RadarrFact(
+        instance="4k",
+        has_file=True,
+        file_added_at=NOW - relativedelta(months=1),
+        added_at=None,
+        file_size=1,
+        resolution=2160,
+        matched_by="tmdb",
+    )
+    assert date_added(facts(radarr=[a, b])) == (a.file_added_at, "radarr")
+
+
+# -- doubt ----------------------------------------------------------------------------------
+
+
+def test_stale_scan_is_insufficient_data():
+    f = evaluate(facts(), ctx(scan_fetched_at=NOW - timedelta(hours=49)), policy())
+    assert f.category is Category.INSUFFICIENT_DATA and f.reasons == ["scan_stale"]
+
+
+def test_no_scan_at_all():
+    f = evaluate(facts(), ctx(scan_id=None, scan_fetched_at=None), policy())
+    assert f.reasons == ["no_scan"]
+
+
+def test_missing_from_server_is_insufficient_data():
+    f = evaluate(facts(missing_since=NOW - timedelta(days=2)), ctx(), policy())
+    assert f.category is Category.INSUFFICIENT_DATA and "missing_from_server" in f.reasons
+
+
+def test_nobody_checked_is_insufficient_data():
+    f = evaluate(facts(users_checked=[]), ctx(), policy())
+    assert "no_users_checked" in f.reasons
+
+
+def test_protections_can_be_switched_off_in_policy():
+    fav = facts(states=[state("u1", is_favorite=True)])
+    assert evaluate(fav, ctx(), policy(protect_favorites=False)).category is Category.NEVER_PLAYED
+    resume = facts(states=[state("u1", resume_ticks=10)])
+    assert (
+        evaluate(resume, ctx(), policy(protect_in_progress=False)).category is Category.NEVER_PLAYED
+    )
+
+
+def test_review_cleanup_explanation_is_checkable():
+    f = evaluate(facts(states=[played("u2", LONG_AGO)]), ctx(), policy())
+    assert f.category is Category.REVIEW_CLEANUP
+    assert f.explanation == (
+        "No recorded playback since 2026-05-03 among 3 checked users. "
+        "Last played 2023-06-14 by user-u2. Added 2023-06-14 (radarr). 19.0 GiB."
+    )

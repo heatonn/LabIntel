@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -175,3 +176,31 @@ def test_skip_radarr_flag(fake_jellyfin, fake_radarr, radarr_env, tmp_path):
     assert result.exit_code == 0, result.output
     assert "Radarr" not in result.output
     assert fake_radarr.routes["hd"].call_count == 0
+
+
+def test_findings_needs_a_scan(jellyfin_env, tmp_path):
+    missing = runner.invoke(app, ["findings", "--db", str(tmp_path / "none.db")])
+    assert missing.exit_code == 2 and "run `jft scan`" in missing.output
+    from jft.db.store import Store
+
+    Store(tmp_path / "empty.db")
+    empty = runner.invoke(app, ["findings", "--db", str(tmp_path / "empty.db")])
+    assert empty.exit_code == 1 and "No completed scan" in empty.output
+
+
+def test_findings_summarises_and_lists(fake_jellyfin, jellyfin_env, tmp_path):
+    from conftest import seed_library
+
+    seed_library(fake_jellyfin)
+    db = tmp_path / "test.db"
+    assert runner.invoke(app, ["scan", "--db", str(db)]).exit_code == 0
+    result = runner.invoke(app, ["findings", "--db", str(db), "--show", "never_played"])
+    assert result.exit_code == 0, result.output
+    assert "Scan:      #1 (complete)" in result.output
+    assert "Users:     3 in scope" in result.output
+    # m1 favourited by family -> protected; m2 has a resume position -> protected;
+    # m3 never played and first seen just now -> recently_added (protected).
+    assert re.search(r"^protected\s+3\s", result.output, re.M)
+    assert re.search(r"^never_played\s+0\s", result.output, re.M)
+    assert "Why protected / doubted:" in result.output
+    assert "never_played: 0 movies" in result.output

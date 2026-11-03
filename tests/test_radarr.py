@@ -202,3 +202,47 @@ def test_radarr_links_to_movies_from_earlier_scans(saved_library, fake_radarr, f
     fake_radarr.movies["hd"] = [radarr_movie(2, 2)]
     result = store.save_radarr(fetch_radarr(clients()), scan2)
     assert result.matched == 1
+
+
+def test_filename_fallback_links_misidentified_titles(saved_library, fake_radarr):
+    """Jellyfin and Radarr disagree on IDs but point at the same file."""
+    store, scan_id = saved_library
+    # Radarr thinks this file is movie 77; Jellyfin calls the same file m1.
+    fake_radarr.movies["hd"] = [
+        radarr_movie(
+            1, 77, movieFile={**radarr_movie(1, 77)["movieFile"], "path": "/data/x/Movie m1.mkv"}
+        )
+    ]
+    result = store.save_radarr(fetch_radarr(clients()), scan_id)
+    assert result.matched == 1
+    with store.session() as s:
+        row = s.scalar(select(RadarrMovie).where(RadarrMovie.radarr_id == 1))
+        m1 = s.scalar(select(Movie).where(Movie.jellyfin_item_id == "m1"))
+    assert row.movie_id == m1.id and row.matched_by == "filename"
+
+
+def test_filename_fallback_ignores_case_and_separators(saved_library, fake_radarr):
+    store, scan_id = saved_library
+    fake_radarr.movies["hd"] = [
+        radarr_movie(
+            1,
+            77,
+            movieFile={**radarr_movie(1, 77)["movieFile"], "path": "D:\\Movies\\MOVIE M1.MKV"},
+        )
+    ]
+    assert store.save_radarr(fetch_radarr(clients()), scan_id).matched == 1
+
+
+def test_ids_win_over_filename(saved_library, fake_radarr):
+    """A correct ID match is kept even when the file name points elsewhere."""
+    store, scan_id = saved_library
+    fake_radarr.movies["hd"] = [
+        radarr_movie(
+            1, 2, movieFile={**radarr_movie(1, 2)["movieFile"], "path": "/data/x/Movie m1.mkv"}
+        )
+    ]
+    store.save_radarr(fetch_radarr(clients()), scan_id)
+    with store.session() as s:
+        row = s.scalar(select(RadarrMovie).where(RadarrMovie.radarr_id == 1))
+        m2 = s.scalar(select(Movie).where(Movie.jellyfin_item_id == "m2"))
+    assert row.movie_id == m2.id and row.matched_by == "tmdb"

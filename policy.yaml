@@ -4,6 +4,8 @@ libraries:                 # library names to scan; "all" = every movies-type li
   - Movies
   - Ornelas' Oddities      # mixed-content; only its Movie items are scanned
 user_scope: all            # or a list of Jellyfin user IDs; excluded users appear on the report
+uhd_inactivity_months: 3   # 4K files get half the window: they cost far more space
+uhd_min_height: 2160
 protect_favorites: true
 protect_in_progress: true
 max_evidence_age_hours: 48
