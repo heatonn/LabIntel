@@ -6,7 +6,7 @@ libraries:                 # library names to scan; "all" = every movies-type li
 user_scope: all            # or a list of Jellyfin user IDs; excluded users appear on the report
 uhd_inactivity_months: 3   # 4K files get half the window: they cost far more space
 uhd_min_height: 2160
-popular_min_votes: 5000    # TMDB votes; a popular film is kept even if unwatched here
+popular_min_votes: 6500    # TMDB votes; a popular film is kept even if unwatched here (owner, 3 Nov 2026)
 popular_min_popularity: 50 # TMDB popularity score, as Radarr reports it; null disables
 radarr_keep_tag: keep      # a Radarr tag that protects a movie like a keep rule
 radarr_deletion_tag: deletion
