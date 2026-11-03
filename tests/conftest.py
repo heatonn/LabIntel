@@ -140,11 +140,18 @@ class FakeRadarr:
             "4k": {1: "keep", 2: "deletion", 3: "transcode"},
         }
         self.routes = {}
+        self.writes: list[tuple[str, str, str, dict]] = []  # (instance, method, path, body)
         for name, url in RADARR_URLS.items():
             router.get(f"{url}/api/v3/system/status").mock(
                 side_effect=lambda r, name=name: self._status(name)
             )
             router.get(f"{url}/api/v3/tag").mock(side_effect=lambda r, name=name: self._tags(name))
+            router.post(f"{url}/api/v3/tag").mock(
+                side_effect=lambda r, name=name: self._create_tag(name, r)
+            )
+            router.put(f"{url}/api/v3/movie/editor").mock(
+                side_effect=lambda r, name=name: self._editor(name, r)
+            )
             self.routes[name] = router.get(f"{url}/api/v3/movie").mock(
                 side_effect=lambda r, name=name: self._movies(name)
             )
@@ -162,6 +169,32 @@ class FakeRadarr:
         return httpx.Response(
             200, json=[{"id": i, "label": label} for i, label in self.tags[name].items()]
         )
+
+    def _create_tag(self, name: str, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.writes.append((name, "POST", "/api/v3/tag", body))
+        new_id = max(self.tags[name], default=0) + 1
+        self.tags[name][new_id] = body["label"]
+        return httpx.Response(201, json={"id": new_id, "label": body["label"]})
+
+    def _editor(self, name: str, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.writes.append((name, "PUT", "/api/v3/movie/editor", body))
+        wanted = set(body["movieIds"])
+        for movie in self.movies[name]:
+            if movie["id"] not in wanted:
+                continue
+            tags = set(movie.get("tags", []))
+            if body["applyTags"] == "add":
+                tags |= set(body["tags"])
+            elif body["applyTags"] == "remove":
+                tags -= set(body["tags"])
+            movie["tags"] = sorted(tags)
+        return httpx.Response(202, json=[m for m in self.movies[name] if m["id"] in wanted])
+
+    def tag_labels(self, name: str, radarr_id: int) -> list[str]:
+        movie = next(m for m in self.movies[name] if m["id"] == radarr_id)
+        return sorted(self.tags[name][t] for t in movie.get("tags", []) if t in self.tags[name])
 
     def _movies(self, name: str) -> httpx.Response:
         if name in self.failures:

@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine, func, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from jft import __version__
 from jft.db.migrate import upgrade
@@ -29,6 +29,7 @@ from jft.db.schema import (
     MovieLibrary,
     RadarrMovie,
     RadarrRun,
+    RadarrTagAction,
     ScanRun,
     ScanStatus,
     Server,
@@ -453,6 +454,39 @@ class Store:
             return RadarrSaveResult(
                 movies_written=written, matched=matched, unmatched=written - matched
             )
+
+    # -- Radarr tags ----------------------------------------------------------------------
+
+    def radarr_rows(self) -> list[RadarrMovie]:
+        """Every Radarr row with its linked movie's Jellyfin ID available via `.movie`."""
+        with self.session() as s:
+            return s.scalars(
+                select(RadarrMovie)
+                .options(selectinload(RadarrMovie.movie))  # loaded before the session closes
+                .where(RadarrMovie.missing_since.is_(None))
+            ).all()
+
+    def set_radarr_tags(self, instance: str, radarr_id: int, tags: list[str]) -> None:
+        with self.session() as s:
+            row = s.scalar(
+                select(RadarrMovie).where(
+                    RadarrMovie.instance == instance, RadarrMovie.radarr_id == radarr_id
+                )
+            )
+            if row is not None:
+                row.tags = sorted(tags)
+                s.commit()
+
+    def add_tag_actions(self, actions: list[RadarrTagAction]) -> None:
+        with self.session() as s:
+            s.add_all(actions)
+            s.commit()
+
+    def tag_actions(self, limit: int = 50) -> list[RadarrTagAction]:
+        with self.session() as s:
+            return s.scalars(
+                select(RadarrTagAction).order_by(RadarrTagAction.id.desc()).limit(limit)
+            ).all()
 
     # -- lookup --------------------------------------------------------------------------
 

@@ -222,6 +222,8 @@ class RadarrMovie(Base):
     last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
     missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
+    movie: Mapped[Movie | None] = relationship(viewonly=True)
+
 
 class RadarrRun(Base):
     """Per scan, per instance: did the Radarr fetch succeed? Kept apart from scan_runs so
@@ -239,6 +241,30 @@ class RadarrRun(Base):
     matched_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(String)
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class RadarrTagAction(Base):
+    """Journal of every tag the toolkit added or removed in Radarr (revision 0003).
+
+    The toolkit's only writes. Never deleted; `ok`/`error` record whether the call landed.
+    """
+
+    __tablename__ = "radarr_tag_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    instance: Mapped[str] = mapped_column(String)
+    radarr_id: Mapped[int] = mapped_column(Integer, index=True)
+    movie_id: Mapped[int | None] = mapped_column(ForeignKey("movies.id"), index=True)
+    title: Mapped[str] = mapped_column(String)
+    tag: Mapped[str] = mapped_column(String)
+    action: Mapped[str] = mapped_column(String)  # add / remove
+    category: Mapped[str | None] = mapped_column(String)  # the finding at the time
+    explanation: Mapped[str | None] = mapped_column(String)
+    toolkit_version: Mapped[str] = mapped_column(String)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(String)
 
 
 class Exclusion(Base):

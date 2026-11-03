@@ -16,6 +16,7 @@ from jft.facts import load_facts
 from jft.jellyfin.client import JellyfinClient, JellyfinError
 from jft.radarr.client import RadarrClient, RadarrError
 from jft.radarr.fetch import fetch_radarr
+from jft.radarr.tags import apply_plan, describe, plan_tags, plan_unmark
 from jft.report import SortKey, listing_lines, sort_findings, summary_lines, to_csv, to_json
 from jft.rules import Category, evaluate_all
 from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
@@ -57,14 +58,21 @@ def _client() -> JellyfinClient:
     return JellyfinClient(str(settings.url), settings.api_key.get_secret_value())
 
 
-def _radarr_clients() -> list[RadarrClient]:
-    """Configured Radarr instances, or an empty list when none are set."""
+def _radarr_clients(writable_tags: set[str] | None = None) -> list[RadarrClient]:
+    """Configured Radarr instances, or an empty list when none are set.
+
+    Without `writable_tags` the clients are GET-only. With it they may create and apply
+    exactly those tags and nothing else (see jft.radarr.client).
+    """
     try:
         instances = RadarrSettings().instances()
     except ValueError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from None
-    return [RadarrClient(i.name, str(i.url), i.api_key.get_secret_value()) for i in instances]
+    return [
+        RadarrClient(i.name, str(i.url), i.api_key.get_secret_value(), writable_tags=writable_tags)
+        for i in instances
+    ]
 
 
 @app.command()
@@ -250,9 +258,9 @@ def _open_store(db: Path) -> Store:
     return Store(db)
 
 
-def _evaluate(db: Path, policy: Path):
+def _evaluate(db: Path, policy: Path, store: Store | None = None):
     loaded = _policy(policy)
-    store = _open_store(db)
+    store = store or _open_store(db)
     now = datetime.now(UTC)
     ctx, facts = load_facts(store, loaded, now)
     if ctx.scan_id is None:
@@ -375,3 +383,198 @@ def unkeep(
     found = _resolve(store, movie)
     n = store.remove_exclusions(found.jellyfin_item_id)
     typer.echo(f"Removed {n} exclusion(s) for {found.title} ({found.year}).")
+
+
+def _tag_names(policy: Policy) -> set[str]:
+    return {policy.radarr_deletion_tag, policy.radarr_transcode_tag}
+
+
+def _fresh_radarr(clients: list[RadarrClient]):
+    """Ask Radarr for the tags as they are right now; hand edits must be seen."""
+    try:
+        return fetch_radarr(clients, progress=lambda line: typer.echo(line, err=True))
+    finally:
+        pass  # clients stay open for the writes that follow
+
+
+def _require_fresh_scan(ctx, policy: Policy) -> None:
+    age = datetime.now(UTC) - ctx.scan_fetched_at
+    if age > timedelta(hours=policy.max_evidence_age_hours):
+        typer.echo(
+            f"The latest scan is {age.total_seconds() / 3600:.1f} h old, more than "
+            f"max_evidence_age_hours ({policy.max_evidence_age_hours}); run `jft scan` first.",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+
+def _confirm(plan_lines: list[str], changes: int, yes: bool) -> None:
+    for line in plan_lines:
+        typer.echo(line)
+    if yes:
+        return
+    if not typer.confirm(f"Apply these {changes} change(s) in Radarr?", default=False):
+        typer.echo("Nothing changed.", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def mark(
+    movies: Annotated[
+        list[str] | None,
+        typer.Argument(help="Only these movies (Jellyfin ID or exact title). Default: all."),
+    ] = None,
+    tag: Annotated[str, typer.Option(help="deletion (default) or transcode.")] = "deletion",
+    instance: Annotated[
+        str | None, typer.Option(help="Only this Radarr instance (hd / 4k).")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the plan; change nothing.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt.")] = False,
+    replace: Annotated[
+        bool, typer.Option("--replace", help="Swap the other disposition tag when present.")
+    ] = False,
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+    policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
+) -> None:
+    """Reconcile a disposition tag in Radarr with the current findings.
+
+    The toolkit's only write. Adds the tag to every current candidate and removes it from
+    rows that no longer qualify, after one confirmation per batch. Never deletes anything.
+    """
+    store = _open_store(db)
+    loaded, ctx, findings = _evaluate(db, policy, store)
+    names = _tag_names(loaded)
+    if tag not in names:
+        typer.echo(f"--tag must be one of {sorted(names)}.", err=True)
+        raise typer.Exit(2)
+    _require_fresh_scan(ctx, loaded)
+    clients = _radarr_clients(writable_tags=names)
+    if not clients:
+        typer.echo("No Radarr instance configured (see .env.example).", err=True)
+        raise typer.Exit(2)
+    only_items = {_resolve(store, m).jellyfin_item_id for m in movies} if movies else None
+    if tag == loaded.radarr_transcode_tag and only_items is None:
+        typer.echo(
+            "The transcode tag has no automatic candidates yet (that is the Compression Lab); "
+            "name the movies to tag.",
+            err=True,
+        )
+        raise typer.Exit(2)
+
+    rows = store.radarr_rows()
+    try:
+        fresh = _fresh_radarr(clients)
+        override = None
+        if tag == loaded.radarr_transcode_tag:
+            override = {
+                (r.instance, r.radarr_id)
+                for r in rows
+                if r.movie and r.movie.jellyfin_item_id in only_items and r.has_file
+            }
+        plan = plan_tags(
+            tag=tag,
+            findings=findings,
+            rows=rows,
+            fresh=fresh,
+            policy=loaded,
+            only_instance=instance,
+            only_items=only_items,
+            replace=replace,
+            desired_override=override,
+        )
+        lines = describe(plan, findings)
+        if plan.conflicts:
+            for line in lines:
+                typer.echo(line)
+            raise typer.Exit(1)
+        if dry_run or plan.empty:
+            for line in lines:
+                typer.echo(line)
+            if dry_run and not plan.empty:
+                typer.echo("Dry run: nothing changed.", err=True)
+            return
+        _confirm(lines, len(plan.adds) + len(plan.removes) + len(plan.replaces), yes)
+        result = apply_plan(plan, {c.name: c for c in clients}, store, findings, ctx.scan_id)
+    finally:
+        for c in clients:
+            c.close()
+    typer.echo(
+        f"Radarr:    {result.added} tag(s) added, {result.removed} removed, "
+        f"{result.failed} failed; journalled in {db}"
+    )
+    if result.failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def unmark(
+    movies: Annotated[
+        list[str] | None,
+        typer.Argument(help="Only these movies (Jellyfin ID or exact title). Default: all."),
+    ] = None,
+    tag: Annotated[str, typer.Option(help="deletion (default) or transcode.")] = "deletion",
+    instance: Annotated[
+        str | None, typer.Option(help="Only this Radarr instance (hd / 4k).")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the plan; change nothing.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt.")] = False,
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+    policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
+) -> None:
+    """Remove a disposition tag from every row that carries it (or from the named movies)."""
+    store = _open_store(db)
+    loaded = _policy(policy)
+    names = _tag_names(loaded)
+    if tag not in names:
+        typer.echo(f"--tag must be one of {sorted(names)}.", err=True)
+        raise typer.Exit(2)
+    clients = _radarr_clients(writable_tags=names)
+    if not clients:
+        typer.echo("No Radarr instance configured (see .env.example).", err=True)
+        raise typer.Exit(2)
+    only_items = {_resolve(store, m).jellyfin_item_id for m in movies} if movies else None
+    try:
+        fresh = _fresh_radarr(clients)
+        plan = plan_unmark(
+            tag=tag,
+            rows=store.radarr_rows(),
+            fresh=fresh,
+            only_instance=instance,
+            only_items=only_items,
+        )
+        lines = describe(plan, [])
+        if dry_run or plan.empty:
+            for line in lines:
+                typer.echo(line)
+            return
+        _confirm(lines, len(plan.removes), yes)
+        result = apply_plan(plan, {c.name: c for c in clients}, store, [], None)
+    finally:
+        for c in clients:
+            c.close()
+    typer.echo(f"Radarr:    {result.removed} tag(s) removed, {result.failed} failed")
+    if result.failed:
+        raise typer.Exit(1)
+
+
+@app.command(name="tag-log")
+def tag_log(
+    limit: Annotated[int, typer.Option(help="How many journal rows to show.")] = 30,
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+) -> None:
+    """Show the journal of every tag the toolkit added or removed in Radarr."""
+    store = _open_store(db)
+    rows = store.tag_actions(limit)
+    if not rows:
+        typer.echo("No tag actions recorded.")
+        return
+    for a in rows:
+        status = "ok" if a.ok else f"FAILED: {a.error}"
+        typer.echo(
+            f"{a.created_at.isoformat(timespec='minutes')}  {a.action:<6} '{a.tag}'  "
+            f"[{a.instance}] {a.title}  ({a.category or '-'})  {status}"
+        )

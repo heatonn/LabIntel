@@ -62,9 +62,10 @@ generators, the scan, time handling, testing, tooling, persistence (schema and s
 migrations, the Radarr connector and matching, facts and rules, the report and review
 commands. Part 1 also has a relational-database primer.
 
-To add as milestones land: the deletion tag and the write allowlist (V0.1.1), the file
-check (Milestone 5, if built), the web API and frontend (V0.1.2), then Compression Lab and
-VMAF (V0.2) if they exist by then.
+To add as milestones land: the deletion tag and the write allowlist (V0.1.1, built 3 Nov
+2026: `http.py` guard with `allow`, `radarr/tags.py`, migration 0003, `mark`/`unmark`/
+`tag-log`; decision 0008), the file check (Milestone 5, if built), the web API and frontend
+(V0.1.2), then Compression Lab and VMAF (V0.2) if they exist by then.
 
 Each Part 2 section covers: what the file does; the concepts it uses; why it is built
 this way and what the obvious alternative was; which tests cover it and what they
