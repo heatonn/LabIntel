@@ -33,11 +33,28 @@ movie with HD and 4K rows is tagged on the instance the owner chooses, which is 
 So the toolkit asks once per batch, not once per movie: `jft mark --tag deletion [--instance
 4k] [IDS...]` prints the count and the list (or the first N and a total), then asks for a
 single `yes`. A `--yes` flag exists for scripted use. `--dry-run` prints the list and
-stops. The owner's expectation is that Radarr itself is the review surface: anything tagged
-can be inspected and tweaked there by hand, and the toolkit must tolerate that (a tag
-removed in Radarr is simply absent on the next scan; the journal keeps the history, the
-toolkit does not re-apply it). Nothing is tagged without a current finding (a scan older
-than `max_evidence_age_hours` blocks the command).
+stops. Nothing is tagged without a current finding (a scan older than
+`max_evidence_age_hours` blocks the command).
+
+**The `deletion` tag mirrors the current findings; it is not a one-off action.** Each
+`jft mark` run *reconciles*: it adds `deletion` to every approved candidate that lacks it
+and removes it from every movie that is no longer a candidate. A `deletion` tag the owner
+removed by hand in Radarr is therefore re-applied on the next run if the movie still
+qualifies. That is the owner's intent: the tag is a view of the rules, and the way to keep
+a movie is to change the rules or to say so with a tag, not to untag it.
+
+**The `keep` tag in Radarr is a protection.** The scan reads each movie's tags from Radarr
+(`/api/v3/tag` for names, the movie's `tags` for ids). A row tagged `keep` protects the
+movie exactly like a toolkit keep rule (rule 2 in the decision order, reason
+`radarr_keep_tag`), so it can never be a candidate and `jft mark` removes any `deletion`
+tag from it. Tag names are policy keys: `radarr_keep_tag: keep`,
+`radarr_deletion_tag: deletion`, `radarr_transcode_tag: transcode`. Reading tags needs no
+new write permission and should land with Milestone 4, before any tagging exists, so the
+owner can start marking keeps in Radarr at once.
+
+**Two ways to keep, same effect.** `jft keep` (toolkit database) and the Radarr `keep` tag
+both protect; the report shows which one applied. The Radarr tag is the owner's preferred
+route because it lives where the deletion decision is made.
 
 **Deletion stays heavier.** If a later milestone ever deletes files, it keeps the full
 blueprint workflow: per-item approval bound to a fingerprint, a recoverable copy, a
@@ -81,4 +98,5 @@ the journal row explains why.
 | A CSV the owner works through by hand | The report (Milestone 4) already provides that; tagging removes the copy-paste step and gives a journal. |
 | Tag immediately from `findings` without approval | Violates "explicit confirmation before anything that changes the server", even for a reversible change. |
 | Per-movie approval for tags | Owner's call: a tag is easily reverted in Radarr, so one approval per batch is enough; per-item ceremony is reserved for deletion. |
+| Respect a hand-removed `deletion` tag (never re-apply) | Owner's call: the tag mirrors the rules. Keeping a movie is done by changing the criteria or adding `keep`, which the toolkit honours; silently respecting an untag would hide a candidate with no record of why. |
 | Allow `deletion` and `transcode` on the same file | Contradictory dispositions; the owner wants exactly one. The toolkit refuses to create the conflict and reports one it finds. |
