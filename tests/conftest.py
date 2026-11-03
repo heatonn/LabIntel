@@ -98,7 +98,31 @@ def fake_jellyfin():
 
 @pytest.fixture
 def jellyfin_env(monkeypatch, tmp_path):
-    """Point Settings at the fake server and keep any real .env out of the test."""
+    """Point Settings at the fake server and keep any real .env out of the test.
+
+    Also drops a minimal policy.yaml into the temp directory so commands that load the
+    default policy path work without the repo's file.
+    """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("JELLYFIN_URL", BASE_URL)
     monkeypatch.setenv("JELLYFIN_API_KEY", API_KEY)
+    (tmp_path / "policy.yaml").write_text("policy_version: 1\n", encoding="utf-8")
+
+
+ADMIN_MOVIES = ("u-admin", "lib-movies")
+FAMILY_MOVIES = ("u-family", "lib-movies")
+ADMIN_4K = ("u-admin", "lib-4k")
+
+
+def seed_library(fake: FakeJellyfin) -> FakeJellyfin:
+    """m1 watched by admin, m2 never played, m3 in the 4K library (admin only)."""
+    fake.items[ADMIN_MOVIES] = [
+        movie_item("m1", Played=True, PlayCount=1, LastPlayedDate="2025-11-02T20:14:07.1234567Z"),
+        movie_item("m2"),
+    ]
+    fake.items[FAMILY_MOVIES] = [
+        movie_item("m1", IsFavorite=True),
+        movie_item("m2", PlaybackPositionTicks=12_000_000_000),
+    ]
+    fake.items[ADMIN_4K] = [movie_item("m3")]
+    return fake

@@ -2,33 +2,28 @@ from datetime import UTC, datetime
 
 import pytest
 
-from conftest import API_KEY, BASE_URL, movie_item
+from conftest import (
+    ADMIN_4K,
+    ADMIN_MOVIES,
+    API_KEY,
+    BASE_URL,
+    FAMILY_MOVIES,
+    movie_item,
+    seed_library,
+)
 from jft.jellyfin.client import JellyfinClient, JellyfinError
-from jft.scan import CoverageStatus, fetch_snapshot
-
-ADMIN_MOVIES = ("u-admin", "lib-movies")
-FAMILY_MOVIES = ("u-family", "lib-movies")
-ADMIN_4K = ("u-admin", "lib-4k")
+from jft.jellyfin.models import VirtualFolder
+from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
 
 
 @pytest.fixture
 def library(fake_jellyfin):
-    """m1 watched by admin, m2 never played, m3 in the 4K library (admin only)."""
-    fake_jellyfin.items[ADMIN_MOVIES] = [
-        movie_item("m1", Played=True, PlayCount=1, LastPlayedDate="2025-11-02T20:14:07.1234567Z"),
-        movie_item("m2"),
-    ]
-    fake_jellyfin.items[FAMILY_MOVIES] = [
-        movie_item("m1", IsFavorite=True),
-        movie_item("m2", PlaybackPositionTicks=12_000_000_000),
-    ]
-    fake_jellyfin.items[ADMIN_4K] = [movie_item("m3")]
-    return fake_jellyfin
+    return seed_library(fake_jellyfin)
 
 
-def snapshot():
+def snapshot(**kwargs):
     with JellyfinClient(BASE_URL, API_KEY) as client:
-        return fetch_snapshot(client)
+        return fetch_snapshot(client, **kwargs)
 
 
 def coverage_of(snap, user_id, library_id):
@@ -166,3 +161,51 @@ def test_progress_reports_each_library_and_user(library):
         "Movies 4K: 1 of 3 users have access",
         "  1/1 admin-user: 1 movies with file details",
     ]
+
+
+def test_movie_seen_in_two_libraries_is_linked_to_both(library):
+    library.items[ADMIN_4K].append(movie_item("m1"))  # m1 is in Movies and in Movies 4K
+    snap = snapshot()
+    m1 = next(m for m in snap.movies if m.jellyfin_item_id == "m1")
+    assert sorted(m1.library_ids) == ["lib-4k", "lib-movies"]
+    assert len([m for m in snap.movies if m.jellyfin_item_id == "m1"]) == 1
+
+
+def test_light_request_still_links_known_movie_to_library(library):
+    # family-user only gets a watch-state request for Movies; m1 must still link to lib-movies
+    snap = snapshot()
+    m1 = next(m for m in snap.movies if m.jellyfin_item_id == "m1")
+    assert m1.library_ids == ["lib-movies"]
+
+
+FOLDERS = [
+    VirtualFolder(name="Movies", item_id="lib-movies", collection_type="movies"),
+    VirtualFolder(name="Shows", item_id="lib-tv", collection_type="tvshows"),
+    VirtualFolder(name="Oddities", item_id="lib-odd", collection_type=None),
+]
+
+
+def test_select_all_takes_movie_libraries_and_warns_about_mixed():
+    chosen, warnings = select_libraries(FOLDERS, "all")
+    assert [f.item_id for f in chosen] == ["lib-movies"]
+    assert len(warnings) == 1 and "Oddities" in warnings[0]
+
+
+def test_select_by_name_allows_mixed_libraries():
+    chosen, warnings = select_libraries(FOLDERS, ["Movies", "Oddities"])
+    assert [f.item_id for f in chosen] == ["lib-movies", "lib-odd"]
+    assert warnings == []
+
+
+def test_select_by_name_reports_unknown_and_non_movie_libraries():
+    chosen, warnings = select_libraries(FOLDERS, ["Movies", "Shows", "Nope"])
+    assert [f.item_id for f in chosen] == ["lib-movies"]
+    assert any("Shows" in w and "tvshows" in w for w in warnings)
+    assert any("Nope" in w and "not found" in w for w in warnings)
+
+
+def test_policy_library_selection_limits_the_scan(library):
+    snap = snapshot(libraries=["Movies 4K"])
+    assert [lib.jellyfin_id for lib in snap.libraries] == ["lib-4k"]
+    assert {m.jellyfin_item_id for m in snap.movies} == {"m3"}
+    assert all(c.library_id == "lib-4k" for c in snap.coverage)

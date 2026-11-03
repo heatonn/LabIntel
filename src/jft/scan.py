@@ -8,11 +8,12 @@ before treating an absent state as "not watched".
 from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from jft.jellyfin.client import JellyfinClient, JellyfinError, collect_movies
-from jft.jellyfin.models import MediaSource, MovieItem, User
+from jft.jellyfin.models import MediaSource, MovieItem, User, VirtualFolder
 from jft.timeutil import parse_jellyfin_time
 
 MOVIE_COLLECTION = "movies"
@@ -54,7 +55,7 @@ class MediaSourceRecord(BaseModel):
 
 class MovieRecord(BaseModel):
     jellyfin_item_id: str
-    library_id: str
+    library_ids: list[str]  # a movie can be in more than one library
     title: str
     year: int | None
     provider_ids: dict[str, str | None]
@@ -116,7 +117,7 @@ def _media_source_record(source: MediaSource) -> MediaSourceRecord:
 def _movie_record(item: MovieItem, library_id: str) -> MovieRecord:
     return MovieRecord(
         jellyfin_item_id=item.id,
-        library_id=library_id,
+        library_ids=[library_id],
         title=item.name,
         year=item.production_year,
         provider_ids=item.provider_ids,
@@ -150,12 +151,50 @@ class _CountMismatch(Exception):
         self.reported_total = reported_total
 
 
+def select_libraries(
+    folders: list[VirtualFolder], selection: Literal["all"] | list[str]
+) -> tuple[list[VirtualFolder], list[str]]:
+    """Pick the libraries to scan and explain anything skipped.
+
+    "all" means every library of type "movies"; mixed-content libraries (no type) are
+    skipped with a warning because they may hold movies. A list of names selects exactly
+    those, and allows mixed-content ones; a TV or music library is never scanned.
+    """
+    warnings: list[str] = []
+    if selection == "all":
+        chosen = [f for f in folders if f.collection_type == MOVIE_COLLECTION]
+        warnings.extend(
+            f"Skipped mixed-content library {f.name!r}; name it in policy.libraries to scan it"
+            for f in folders
+            if f.collection_type is None
+        )
+        return chosen, warnings
+
+    by_name = {f.name: f for f in folders}
+    chosen = []
+    for name in selection:
+        folder = by_name.get(name)
+        if folder is None:
+            warnings.append(f"Library {name!r} in policy.libraries was not found on the server")
+        elif folder.collection_type not in (MOVIE_COLLECTION, None):
+            warnings.append(
+                f"Library {name!r} is a {folder.collection_type} library and was not scanned"
+            )
+        else:
+            chosen.append(folder)
+    return chosen, warnings
+
+
 def fetch_snapshot(
-    client: JellyfinClient, progress: Callable[[str], None] | None = None
+    client: JellyfinClient,
+    progress: Callable[[str], None] | None = None,
+    *,
+    libraries: Literal["all"] | list[str] = "all",
 ) -> Snapshot:
     """Fetch everything V0.1 needs. Raises JellyfinError if server, users or libraries fail.
 
     `progress`, if given, receives one line per library and per user as the scan advances.
+    `libraries` is the policy's library selection (see select_libraries).
     """
 
     def report(line: str) -> None:
@@ -166,18 +205,21 @@ def fetch_snapshot(
     info = client.system_info()
     users = client.users()
     folders = client.virtual_folders()
-    libraries = [f for f in folders if f.collection_type == MOVIE_COLLECTION]
+    selected, warnings = select_libraries(folders, libraries)
 
     movies: dict[str, MovieRecord] = {}
     states: list[UserItemStateRecord] = []
     coverage: list[CoverageRecord] = []
-    warnings: list[str] = [
-        f"Skipped mixed-content library {f.name!r}; it may contain movies"
-        for f in folders
-        if f.collection_type is None
-    ]
 
-    for library in libraries:
+    def note_movie(item: MovieItem, lib_id: str) -> None:
+        """Record a movie with details, or link an already-known one to another library."""
+        known = movies.get(item.id)
+        if known is None:
+            movies[item.id] = _movie_record(item, lib_id)
+        elif lib_id not in known.library_ids:
+            known.library_ids.append(lib_id)
+
+    for library in selected:
         lib_id = library.item_id
         accessible = [u for u in users if u.can_access(lib_id)]
         coverage.extend(
@@ -202,14 +244,17 @@ def fetch_snapshot(
                     raise _CountMismatch(len(items), reported_total)
                 if details:
                     for item in items:
-                        movies.setdefault(item.id, _movie_record(item, lib_id))
+                        note_movie(item, lib_id)
                     have_details = True
                 else:
                     # A user can see movies the details user couldn't (e.g. parental controls).
                     unknown = [item.id for item in items if item.id not in movies]
                     if unknown:
                         for item in client.movies_by_id(user.id, lib_id, unknown):
-                            movies.setdefault(item.id, _movie_record(item, lib_id))
+                            note_movie(item, lib_id)
+                    for item in items:
+                        if item.id in movies:
+                            note_movie(item, lib_id)  # link to this library too
             except (JellyfinError, _CountMismatch) as e:
                 coverage.append(
                     CoverageRecord(
@@ -258,7 +303,7 @@ def fetch_snapshot(
             )
             for u in users
         ],
-        libraries=[LibraryRecord(jellyfin_id=f.item_id, name=f.name) for f in libraries],
+        libraries=[LibraryRecord(jellyfin_id=f.item_id, name=f.name) for f in selected],
         movies=list(movies.values()),
         states=states,
         coverage=coverage,

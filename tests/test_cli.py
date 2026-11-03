@@ -59,6 +59,7 @@ def test_check_reports_rejected_key(fake_jellyfin, jellyfin_env):
 
 def test_commands_need_connection_settings(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "policy.yaml").write_text("policy_version: 1\n", encoding="utf-8")
     monkeypatch.delenv("JELLYFIN_URL", raising=False)
     monkeypatch.delenv("JELLYFIN_API_KEY", raising=False)
     result = runner.invoke(app, ["check"])
@@ -66,10 +67,11 @@ def test_commands_need_connection_settings(monkeypatch, tmp_path):
     assert "JELLYFIN_URL" in result.output
 
 
-def test_scan_requires_dry_run_until_milestone_2(fake_jellyfin, jellyfin_env):
-    result = runner.invoke(app, ["scan"])
+def test_missing_policy_file_is_a_usage_error(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["check", "--policy", "nope.yaml"])
     assert result.exit_code == 2
-    assert fake_jellyfin.router.calls.call_count == 0
+    assert "Policy file not found: nope.yaml" in result.output
 
 
 def test_scan_dry_run_json(fake_jellyfin, jellyfin_env):
@@ -96,3 +98,36 @@ def test_scan_summary_flags_incomplete_coverage(fake_jellyfin, jellyfin_env):
     assert result.exit_code == 0, result.output
     assert "(INCOMPLETE)" in result.output
     assert "failed: user u-family / library lib-movies" in result.output
+
+
+def test_scan_saves_and_is_idempotent(fake_jellyfin, jellyfin_env, tmp_path):
+    fake_jellyfin.items[("u-admin", "lib-movies")] = [movie_item("m1"), movie_item("m2")]
+    db = tmp_path / "test.db"
+
+    first = runner.invoke(app, ["scan", "--db", str(db)])
+    assert first.exit_code == 0, first.output
+    assert "Saved:     scan #1 complete: 2 new movies, 0 updated" in first.output
+    assert db.exists()
+
+    second = runner.invoke(app, ["scan", "--db", str(db)])
+    assert second.exit_code == 0, second.output
+    assert "scan #2 complete: 0 new movies, 2 updated" in second.output
+
+
+def test_scan_records_failure_when_server_is_down(fake_jellyfin, jellyfin_env, tmp_path):
+    fake_jellyfin.failures["/Users"] = 500
+    db = tmp_path / "test.db"
+    result = runner.invoke(app, ["scan", "--db", str(db)])
+    assert result.exit_code == 1
+    assert "Scan failed" in result.output
+    from jft.db.store import Store
+
+    assert Store(db).latest_scan().status == "failed"
+
+
+def test_dry_run_writes_no_database(fake_jellyfin, jellyfin_env, tmp_path):
+    fake_jellyfin.items[("u-admin", "lib-movies")] = [movie_item("m1")]
+    db = tmp_path / "test.db"
+    result = runner.invoke(app, ["scan", "--dry-run", "--db", str(db)])
+    assert result.exit_code == 0, result.output
+    assert not db.exists()

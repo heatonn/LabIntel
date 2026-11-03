@@ -1,0 +1,340 @@
+"""Save scan snapshots to SQLite and keep prior evidence when a scan is incomplete.
+
+Rules (see docs/decisions/0002-persistence.md):
+- Upsert by Jellyfin ID: saving the same snapshot twice changes nothing but scan_runs.
+- A user whose request failed keeps their previous state rows untouched.
+- A library counts as *observed* only if at least one user's request for it succeeded.
+  Only observed libraries can mark a movie missing or change its library links.
+- Nothing is deleted by a scan. Movies and users that disappear get `missing_since`.
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from jft import __version__
+from jft.db.schema import (
+    Base,
+    Library,
+    MediaSource,
+    Movie,
+    MovieLibrary,
+    ScanRun,
+    ScanStatus,
+    Server,
+    User,
+    UserItemState,
+)
+from jft.scan import CoverageStatus, Snapshot
+
+
+@dataclass
+class SaveResult:
+    scan_id: int
+    status: ScanStatus
+    movies_new: int
+    movies_updated: int
+    movies_marked_missing: int
+    states_written: int
+    users_kept: int  # users whose request failed and whose old states were left alone
+
+
+class Store:
+    def __init__(self, path: Path | str):
+        self.path = Path(path)
+        self.engine = create_engine(f"sqlite:///{self.path}")
+        Base.metadata.create_all(self.engine)
+        self._session_factory = sessionmaker(self.engine, expire_on_commit=False)
+
+    @contextmanager
+    def session(self) -> Iterator[Session]:
+        with self._session_factory() as session:
+            yield session
+
+    # -- scan run lifecycle ------------------------------------------------------------
+
+    def mark_interrupted(self) -> int:
+        """Any scan still `running` when we start up died with the previous process."""
+        with self.session() as s:
+            stale = s.scalars(select(ScanRun).where(ScanRun.status == ScanStatus.RUNNING)).all()
+            for run in stale:
+                run.status = ScanStatus.INTERRUPTED
+                run.finished_at = datetime.now(UTC)
+            s.commit()
+            return len(stale)
+
+    def start_scan(self) -> int:
+        with self.session() as s:
+            run = ScanRun(
+                started_at=datetime.now(UTC),
+                status=ScanStatus.RUNNING,
+                toolkit_version=__version__,
+            )
+            s.add(run)
+            s.commit()
+            return run.id
+
+    def fail_scan(self, scan_id: int, error: str) -> None:
+        with self.session() as s:
+            run = s.get(ScanRun, scan_id)
+            run.status = ScanStatus.FAILED
+            run.error = error
+            run.finished_at = datetime.now(UTC)
+            s.commit()
+
+    # -- saving --------------------------------------------------------------------------
+
+    def save_snapshot(self, snapshot: Snapshot, scan_id: int) -> SaveResult:
+        """Write one snapshot in a single transaction."""
+        with self.session() as s:
+            run = s.get(ScanRun, scan_id)
+            if run is None:
+                raise ValueError(f"scan {scan_id} does not exist; call start_scan first")
+            now = snapshot.fetched_at
+
+            self._upsert_server(s, snapshot, scan_id)
+            users_by_jid = self._upsert_users(s, snapshot, scan_id, now)
+            libs_by_jid = self._upsert_libraries(s, snapshot, scan_id)
+            observed = {c.library_id for c in snapshot.coverage if c.status is CoverageStatus.OK}
+            new, updated, movies_by_jid = self._upsert_movies(s, snapshot, scan_id, now)
+            self._sync_library_links(s, snapshot, movies_by_jid, libs_by_jid, observed)
+            missing = self._mark_missing_movies(s, snapshot, libs_by_jid, observed, now)
+            states = self._upsert_states(s, snapshot, scan_id, movies_by_jid, users_by_jid, now)
+
+            failed_users = {
+                c.user_id for c in snapshot.coverage if c.status is CoverageStatus.FAILED
+            }
+            run.status = ScanStatus.COMPLETE if snapshot.complete else ScanStatus.PARTIAL
+            run.finished_at = datetime.now(UTC)
+            run.fetched_at = now
+            run.jellyfin_version = snapshot.server.version
+            run.coverage = [c.model_dump(mode="json") for c in snapshot.coverage]
+            run.warnings = list(snapshot.warnings)
+            run.movie_count = len(snapshot.movies)
+            run.state_count = states
+            s.commit()
+            return SaveResult(
+                scan_id=scan_id,
+                status=ScanStatus(run.status),
+                movies_new=new,
+                movies_updated=updated,
+                movies_marked_missing=missing,
+                states_written=states,
+                users_kept=len(failed_users),
+            )
+
+    @staticmethod
+    def _upsert_server(s: Session, snapshot: Snapshot, scan_id: int) -> None:
+        rec = snapshot.server
+        row = s.scalar(select(Server).where(Server.jellyfin_id == rec.jellyfin_id))
+        if row is None:
+            row = Server(jellyfin_id=rec.jellyfin_id, name=rec.name, version=rec.version)
+            s.add(row)
+        row.name, row.version, row.last_seen_scan_id = rec.name, rec.version, scan_id
+
+    @staticmethod
+    def _upsert_users(
+        s: Session, snapshot: Snapshot, scan_id: int, now: datetime
+    ) -> dict[str, User]:
+        existing = {u.jellyfin_id: u for u in s.scalars(select(User)).all()}
+        seen: set[str] = set()
+        for rec in snapshot.users:
+            row = existing.get(rec.jellyfin_id)
+            if row is None:
+                row = User(jellyfin_id=rec.jellyfin_id, name=rec.name, first_seen_at=now)
+                s.add(row)
+                existing[rec.jellyfin_id] = row
+            row.name = rec.name
+            row.is_administrator = rec.is_administrator
+            row.is_disabled = rec.is_disabled
+            row.last_seen_scan_id = scan_id
+            row.missing_since = None
+            seen.add(rec.jellyfin_id)
+        # /Users is fetched whole or the scan aborts, so an absent user really is gone.
+        for jid, row in existing.items():
+            if jid not in seen and row.missing_since is None:
+                row.missing_since = now
+        s.flush()
+        return existing
+
+    @staticmethod
+    def _upsert_libraries(s: Session, snapshot: Snapshot, scan_id: int) -> dict[str, Library]:
+        existing = {lib.jellyfin_id: lib for lib in s.scalars(select(Library)).all()}
+        for rec in snapshot.libraries:
+            row = existing.get(rec.jellyfin_id)
+            if row is None:
+                row = Library(jellyfin_id=rec.jellyfin_id, name=rec.name)
+                s.add(row)
+                existing[rec.jellyfin_id] = row
+            row.name = rec.name
+            row.last_seen_scan_id = scan_id
+        s.flush()
+        return existing
+
+    @staticmethod
+    def _upsert_movies(
+        s: Session, snapshot: Snapshot, scan_id: int, now: datetime
+    ) -> tuple[int, int, dict[str, Movie]]:
+        existing = {m.jellyfin_item_id: m for m in s.scalars(select(Movie)).all()}
+        new = updated = 0
+        for rec in snapshot.movies:
+            row = existing.get(rec.jellyfin_item_id)
+            if row is None:
+                row = Movie(
+                    jellyfin_item_id=rec.jellyfin_item_id, title=rec.title, first_seen_at=now
+                )
+                s.add(row)
+                existing[rec.jellyfin_item_id] = row
+                new += 1
+            else:
+                updated += 1
+            row.title = rec.title
+            row.year = rec.year
+            row.provider_ids = dict(rec.provider_ids)
+            row.location_type = rec.location_type
+            row.date_created = rec.date_created
+            row.date_created_raw = rec.date_created_raw
+            row.last_seen_scan_id = scan_id
+            row.missing_since = None
+
+            # Media sources are file facts, not evidence: mirror what the server reports.
+            by_source = {ms.jellyfin_source_id: ms for ms in row.media_sources}
+            wanted: set[str] = set()
+            for src in rec.media_sources:
+                wanted.add(src.jellyfin_source_id)
+                ms = by_source.get(src.jellyfin_source_id)
+                if ms is None:
+                    ms = MediaSource(jellyfin_source_id=src.jellyfin_source_id)
+                    row.media_sources.append(ms)
+                ms.path = src.path
+                ms.size_bytes = src.size_bytes
+                ms.container = src.container
+                ms.video_codec = src.video_codec
+                ms.width = src.width
+                ms.height = src.height
+            for ms in list(row.media_sources):
+                if ms.jellyfin_source_id not in wanted:
+                    row.media_sources.remove(ms)
+        s.flush()
+        return new, updated, existing
+
+    @staticmethod
+    def _sync_library_links(
+        s: Session,
+        snapshot: Snapshot,
+        movies_by_jid: dict[str, Movie],
+        libs_by_jid: dict[str, Library],
+        observed: set[str],
+    ) -> None:
+        """Make movie<->library links match the snapshot, for observed libraries only."""
+        observed_db_ids = {libs_by_jid[j].id for j in observed if j in libs_by_jid}
+        if not observed_db_ids:
+            return
+        current = {
+            (ml.movie_id, ml.library_id)
+            for ml in s.scalars(
+                select(MovieLibrary).where(MovieLibrary.library_id.in_(observed_db_ids))
+            ).all()
+        }
+        wanted = {
+            (movies_by_jid[m.jellyfin_item_id].id, libs_by_jid[lib].id)
+            for m in snapshot.movies
+            for lib in m.library_ids
+            if lib in observed
+        }
+        for movie_id, library_id in wanted - current:
+            s.add(MovieLibrary(movie_id=movie_id, library_id=library_id))
+        # Drop a link only when the movie is still on the server but no longer in that
+        # library (it moved). A movie absent from the whole snapshot keeps its links so
+        # we still know where it last lived; _mark_missing_movies uses them.
+        present_db_ids = {movies_by_jid[m.jellyfin_item_id].id for m in snapshot.movies}
+        for movie_id, library_id in current - wanted:
+            if movie_id not in present_db_ids:
+                continue
+            link = s.get(MovieLibrary, (movie_id, library_id))
+            if link is not None:
+                s.delete(link)
+        s.flush()
+
+    @staticmethod
+    def _mark_missing_movies(
+        s: Session,
+        snapshot: Snapshot,
+        libs_by_jid: dict[str, Library],
+        observed: set[str],
+        now: datetime,
+    ) -> int:
+        """A movie is missing only if every library it belonged to was observed without it."""
+        if not snapshot.complete or not observed:
+            # An incomplete scan cannot distinguish "gone" from "not fetched".
+            return 0
+        present = {m.jellyfin_item_id for m in snapshot.movies}
+        observed_db_ids = {libs_by_jid[j].id for j in observed if j in libs_by_jid}
+        marked = 0
+        for movie in s.scalars(select(Movie).where(Movie.missing_since.is_(None))).all():
+            if movie.jellyfin_item_id in present:
+                continue
+            link_ids = {
+                ml.library_id
+                for ml in s.scalars(
+                    select(MovieLibrary).where(MovieLibrary.movie_id == movie.id)
+                ).all()
+            }
+            if link_ids and link_ids <= observed_db_ids:
+                movie.missing_since = now
+                marked += 1
+        s.flush()
+        return marked
+
+    @staticmethod
+    def _upsert_states(
+        s: Session,
+        snapshot: Snapshot,
+        scan_id: int,
+        movies_by_jid: dict[str, Movie],
+        users_by_jid: dict[str, User],
+        now: datetime,
+    ) -> int:
+        """Write the states the snapshot holds. Users with no states (failed) are untouched."""
+        existing = {(st.movie_id, st.user_id): st for st in s.scalars(select(UserItemState)).all()}
+        written = 0
+        for rec in snapshot.states:
+            movie = movies_by_jid.get(rec.jellyfin_item_id)
+            user = users_by_jid.get(rec.user_id)
+            if movie is None or user is None:
+                continue
+            key = (movie.id, user.id)
+            row = existing.get(key)
+            if row is None:
+                row = UserItemState(movie_id=movie.id, user_id=user.id)
+                s.add(row)
+                existing[key] = row
+            row.played = rec.played
+            row.play_count = rec.play_count
+            row.is_favorite = rec.is_favorite
+            row.resume_ticks = rec.resume_ticks
+            row.last_played_at = rec.last_played_at
+            row.last_played_raw = rec.last_played_raw
+            row.observed_at = now
+            row.scan_id = scan_id
+            written += 1
+        s.flush()
+        return written
+
+    # -- reading -------------------------------------------------------------------------
+
+    def latest_scan(self) -> ScanRun | None:
+        with self.session() as s:
+            return s.scalar(select(ScanRun).order_by(ScanRun.id.desc()).limit(1))
+
+    def counts(self) -> dict[str, int]:
+        with self.session() as s:
+            return {
+                table.name: s.scalar(select(func.count()).select_from(table))
+                for table in Base.metadata.sorted_tables
+            }

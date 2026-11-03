@@ -1,5 +1,8 @@
 policy_version: 1
 inactivity_months: 6
+libraries:                 # library names to scan; "all" = every movies-type library
+  - Movies
+  - Ornelas' Oddities      # mixed-content; only its Movie items are scanned
 user_scope: all            # or a list of Jellyfin user IDs; excluded users appear on the report
 protect_favorites: true
 protect_in_progress: true

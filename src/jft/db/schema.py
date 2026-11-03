@@ -1,0 +1,186 @@
+"""SQLite tables for the toolkit's own data.
+
+Nothing here mirrors Jellyfin's database. The toolkit stores what the scan observed
+(`jft.scan` records) plus its own bookkeeping: scan runs and manual exclusions.
+
+Rules the schema enforces:
+- Every Jellyfin object is keyed by its Jellyfin ID with a UNIQUE constraint, so a rescan
+  updates rows instead of duplicating them.
+- One movie can belong to several libraries (movie_libraries is a link table).
+- Timestamps are stored as UTC and come back as aware UTC datetimes (UTCDateTime).
+- Rows are never deleted by a scan; movies that disappear get `missing_since` instead.
+"""
+
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
+
+
+class UTCDateTime(TypeDecorator):
+    """SQLite has no timezone storage; normalise to UTC on the way in, re-attach it on the way out.
+
+    Without this, a datetime written as aware comes back naive and comparing it with an
+    aware cutoff raises TypeError.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("naive datetime written to a UTCDateTime column")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect) -> datetime | None:
+        return None if value is None else value.replace(tzinfo=UTC)
+
+
+class ScanStatus(StrEnum):
+    RUNNING = "running"
+    COMPLETE = "complete"  # every user x library request succeeded
+    PARTIAL = "partial"  # at least one request failed; old data for those users was kept
+    FAILED = "failed"  # nothing usable came back
+    INTERRUPTED = "interrupted"  # the process died; set on the next startup
+
+
+class ExclusionKind(StrEnum):
+    KEEP = "keep"
+    SNOOZE = "snooze"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Server(Base):
+    __tablename__ = "servers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_id: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(String)
+    version: Mapped[str] = mapped_column(String)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_id: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(String)
+    is_administrator: Mapped[bool] = mapped_column(Boolean)
+    is_disabled: Mapped[bool] = mapped_column(Boolean)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class Library(Base):
+    __tablename__ = "libraries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_id: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(String)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+
+
+class Movie(Base):
+    __tablename__ = "movies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_item_id: Mapped[str] = mapped_column(String, unique=True)
+    title: Mapped[str] = mapped_column(String)
+    year: Mapped[int | None] = mapped_column(Integer)
+    provider_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+    location_type: Mapped[str | None] = mapped_column(String)
+    date_created: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    date_created_raw: Mapped[str | None] = mapped_column(String)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+
+    media_sources: Mapped[list["MediaSource"]] = relationship(
+        back_populates="movie", cascade="all, delete-orphan"
+    )
+    libraries: Mapped[list[Library]] = relationship(secondary="movie_libraries", viewonly=True)
+
+
+class MovieLibrary(Base):
+    """Link table: a movie can be in more than one library."""
+
+    __tablename__ = "movie_libraries"
+
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id"), primary_key=True)
+    library_id: Mapped[int] = mapped_column(ForeignKey("libraries.id"), primary_key=True)
+
+
+class MediaSource(Base):
+    __tablename__ = "media_sources"
+    __table_args__ = (UniqueConstraint("movie_id", "jellyfin_source_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id"), index=True)
+    jellyfin_source_id: Mapped[str] = mapped_column(String)
+    path: Mapped[str | None] = mapped_column(String)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, index=True)
+    container: Mapped[str | None] = mapped_column(String)
+    video_codec: Mapped[str | None] = mapped_column(String)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+
+    movie: Mapped[Movie] = relationship(back_populates="media_sources")
+
+
+class UserItemState(Base):
+    """One user's watch state for one movie, as last observed."""
+
+    __tablename__ = "user_item_states"
+    __table_args__ = (UniqueConstraint("movie_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    played: Mapped[bool] = mapped_column(Boolean)
+    play_count: Mapped[int] = mapped_column(Integer)
+    is_favorite: Mapped[bool] = mapped_column(Boolean)
+    resume_ticks: Mapped[int] = mapped_column(Integer)
+    last_played_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    last_played_raw: Mapped[str | None] = mapped_column(String)
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"))
+
+
+class ScanRun(Base):
+    __tablename__ = "scan_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    jellyfin_version: Mapped[str | None] = mapped_column(String)
+    toolkit_version: Mapped[str] = mapped_column(String)
+    coverage: Mapped[list] = mapped_column(JSON, default=list)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    movie_count: Mapped[int] = mapped_column(Integer, default=0)
+    state_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String)
+
+
+class Exclusion(Base):
+    """A manual keep rule or snooze. Toolkit state only; Jellyfin never sees these."""
+
+    __tablename__ = "exclusions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id"), index=True)
+    kind: Mapped[str] = mapped_column(String)
+    reason: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
