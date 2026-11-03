@@ -29,6 +29,9 @@ jellyfin.db*
 snapshot*.json
 snap*.json
 radarr*.json
+# Report exports (may contain usernames with --include-users)
+findings*.csv
+findings*.json
 
 # Test media and tools
 testing Grounds/
