@@ -51,6 +51,10 @@ class RadarrFact(BaseModel):
     file_size: int | None
     resolution: int | None
     matched_by: str | None
+    tags: list[str] = Field(default_factory=list)
+    popularity: float | None = None
+    tmdb_votes: int | None = None
+    imdb_votes: int | None = None
 
 
 class SourceFact(BaseModel):
@@ -197,6 +201,10 @@ def load_facts(
                             file_size=r.file_size,
                             resolution=r.resolution,
                             matched_by=r.matched_by,
+                            tags=list(r.tags or []),
+                            popularity=r.popularity,
+                            tmdb_votes=r.tmdb_votes,
+                            imdb_votes=r.imdb_votes,
                         )
                         for r in radarr.get(movie.id, [])
                     ],

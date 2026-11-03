@@ -14,7 +14,16 @@ Rules the schema enforces:
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
@@ -202,6 +211,13 @@ class RadarrMovie(Base):
     file_added_raw: Mapped[str | None] = mapped_column(String)
     quality_name: Mapped[str | None] = mapped_column(String)
     resolution: Mapped[int | None] = mapped_column(Integer)
+    # Added in revision 0002 (Milestone 4): tag labels and popularity signals.
+    tags: Mapped[list | None] = mapped_column(JSON)
+    popularity: Mapped[float | None] = mapped_column(Float)
+    tmdb_votes: Mapped[int | None] = mapped_column(Integer)
+    tmdb_rating: Mapped[float | None] = mapped_column(Float)
+    imdb_votes: Mapped[int | None] = mapped_column(Integer)
+    imdb_rating: Mapped[float | None] = mapped_column(Float)
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
     missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)

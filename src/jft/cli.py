@@ -1,7 +1,7 @@
 """Command-line entry point: `jft <command>`."""
 
-from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -10,13 +10,22 @@ from pydantic import ValidationError
 
 from jft import __version__
 from jft.config import Policy, RadarrSettings, Settings, load_policy
+from jft.db.schema import ExclusionKind
 from jft.db.store import Store
 from jft.facts import load_facts
 from jft.jellyfin.client import JellyfinClient, JellyfinError
 from jft.radarr.client import RadarrClient, RadarrError
 from jft.radarr.fetch import fetch_radarr
-from jft.rules import GIB, Category, Finding, evaluate_all
+from jft.report import SortKey, listing_lines, sort_findings, summary_lines, to_csv, to_json
+from jft.rules import Category, evaluate_all
 from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
+
+
+class ReportFormat(StrEnum):
+    TEXT = "text"
+    CSV = "csv"
+    JSON = "json"
+
 
 DEFAULT_POLICY = Path("policy.yaml")
 DEFAULT_DB = Path("jft.db")
@@ -234,70 +243,135 @@ def scan(
         typer.echo(f"Warning:   {warning}")
 
 
-def _sort_key(f: Finding) -> tuple:
-    # Oldest activity first (never played before anything dated), then largest, then stable.
-    when = f.latest_activity.timestamp() if f.latest_activity else float("-inf")
-    return (when, -f.size_bytes, f.jellyfin_item_id)
-
-
-@app.command()
-def findings(
-    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
-    policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
-    show: Annotated[Category | None, typer.Option(help="List the movies in one category.")] = None,
-    limit: Annotated[int, typer.Option(help="How many to list with --show.")] = 25,
-) -> None:
-    """Apply the cleanup rules to the latest scan and summarise the result.
-
-    Reads the local database only. Nothing is written anywhere.
-    """
-    loaded = _policy(policy)
+def _open_store(db: Path) -> Store:
     if not db.exists():
         typer.echo(f"No database at {db}; run `jft scan` first.", err=True)
         raise typer.Exit(2)
-    store = Store(db)
+    return Store(db)
+
+
+def _evaluate(db: Path, policy: Path):
+    loaded = _policy(policy)
+    store = _open_store(db)
     now = datetime.now(UTC)
     ctx, facts = load_facts(store, loaded, now)
     if ctx.scan_id is None:
         typer.echo(f"No completed scan in {db}; run `jft scan` first.", err=True)
         raise typer.Exit(1)
-    results = evaluate_all(facts, ctx, loaded)
+    return loaded, ctx, evaluate_all(facts, ctx, loaded)
 
-    age_h = (now - ctx.scan_fetched_at).total_seconds() / 3600 if ctx.scan_fetched_at else 0
-    typer.echo(f"Scan:      #{ctx.scan_id} ({ctx.scan_status}), {age_h:.1f} h old")
-    typer.echo(
-        f"Users:     {len(ctx.in_scope_users)} in scope, {len(ctx.excluded_users)} excluded "
-        f"by policy, {len(ctx.missing_users)} gone from server"
-    )
-    typer.echo(
-        f"Policy:    v{loaded.policy_version}, {loaded.inactivity_months}-month window "
-        f"({loaded.uhd_inactivity_months} for 4K); logical bytes, not reclaimable space"
-    )
-    typer.echo("")
-    typer.echo(f"{'Category':<20}{'Movies':>8}{'GiB':>10}")
-    for cat in Category:
-        rows = [f for f in results if f.category is cat]
-        typer.echo(f"{cat.value:<20}{len(rows):>8}{sum(f.size_bytes for f in rows) / GIB:>10.1f}")
-    typer.echo("")
-    reasons = Counter(
-        f.reasons[0]
-        for f in results
-        if f.category in (Category.PROTECTED, Category.INSUFFICIENT_DATA)
-    )
-    if reasons:
-        typer.echo(
-            "Why protected / doubted: " + ", ".join(f"{k} {v}" for k, v in reasons.most_common())
-        )
-    flags = Counter(flag for f in results for flag in f.flags)
-    if flags:
-        typer.echo("Flags: " + ", ".join(f"{k} {v}" for k, v in flags.most_common()))
 
-    if show is not None:
-        chosen = sorted((f for f in results if f.category is show), key=_sort_key)
-        typer.echo("")
-        typer.echo(f"{show.value}: {len(chosen)} movies (showing up to {limit})")
-        for f in chosen[:limit]:
-            year = f" ({f.year})" if f.year else ""
-            flag_text = f"  [{', '.join(f.flags)}]" if f.flags else ""
-            typer.echo(f"- {f.title}{year}{flag_text}")
-            typer.echo(f"    {f.explanation}")
+@app.command()
+def report(
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+    policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
+    fmt: Annotated[
+        ReportFormat, typer.Option("--format", help="text summary, or csv / json export.")
+    ] = ReportFormat.TEXT,
+    out: Annotated[Path | None, typer.Option(help="Write the export to this file.")] = None,
+    show: Annotated[
+        Category | None, typer.Option(help="Only this category (lists it in text mode).")
+    ] = None,
+    sort: Annotated[SortKey, typer.Option(help="activity (oldest first) or size.")] = "activity",
+    limit: Annotated[int, typer.Option(help="How many to list with --show in text mode.")] = 25,
+    include_users: Annotated[
+        bool, typer.Option("--include-users", help="Put usernames in the output.")
+    ] = False,
+) -> None:
+    """Apply the cleanup rules to the latest scan and print or export the findings.
+
+    Reads the local database only. Sizes are logical bytes selected for review.
+    """
+    loaded, ctx, findings = _evaluate(db, policy)
+    chosen = sort_findings([f for f in findings if show is None or f.category is show], sort)
+
+    if fmt is ReportFormat.TEXT:
+        for line in summary_lines(ctx, loaded, findings):
+            typer.echo(line)
+        if show is not None:
+            typer.echo("")
+            typer.echo(f"{show.value}: {len(chosen)} movies (showing up to {limit})")
+            for line in listing_lines(chosen, include_users, limit):
+                typer.echo(line)
+        return
+
+    text = (
+        to_csv(chosen, include_users)
+        if fmt is ReportFormat.CSV
+        else to_json(ctx, loaded, chosen, include_users)
+    )
+    if out is None:
+        typer.echo(text, nl=False)
+    else:
+        out.write_text(text, encoding="utf-8")
+        typer.echo(f"Wrote {len(chosen)} findings to {out}", err=True)
+
+
+@app.command(hidden=True)
+def findings(
+    db: Annotated[Path, typer.Option()] = DEFAULT_DB,
+    policy: Annotated[Path, typer.Option()] = DEFAULT_POLICY,
+    show: Annotated[Category | None, typer.Option()] = None,
+    limit: Annotated[int, typer.Option()] = 25,
+) -> None:
+    """Alias kept from Milestone 3; use `jft report`."""
+    report(db=db, policy=policy, show=show, limit=limit)
+
+
+def _resolve(store: Store, movie: str):
+    try:
+        return store.find_movie(movie)
+    except LookupError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from None
+
+
+@app.command()
+def keep(
+    movie: Annotated[str, typer.Argument(help="Jellyfin item ID or exact title.")],
+    reason: Annotated[str | None, typer.Option(help="Why it is kept.")] = None,
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+) -> None:
+    """Protect a movie permanently. Toolkit state only; Jellyfin and Radarr are untouched."""
+    store = _open_store(db)
+    found = _resolve(store, movie)
+    store.add_exclusion(found.jellyfin_item_id, ExclusionKind.KEEP, reason)
+    typer.echo(f"Keep rule added for {found.title} ({found.year}) [{found.jellyfin_item_id}].")
+
+
+@app.command()
+def snooze(
+    movie: Annotated[str, typer.Argument(help="Jellyfin item ID or exact title.")],
+    until: Annotated[str | None, typer.Option(help="Protect until this date (YYYY-MM-DD).")] = None,
+    days: Annotated[int | None, typer.Option(help="Protect for this many days from now.")] = None,
+    reason: Annotated[str | None, typer.Option(help="Why.")] = None,
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+) -> None:
+    """Protect a movie until a date. Toolkit state only."""
+    if (until is None) == (days is None):
+        typer.echo("Give exactly one of --until YYYY-MM-DD or --days N.", err=True)
+        raise typer.Exit(2)
+    if days is not None:
+        expires = datetime.now(UTC) + timedelta(days=days)
+    else:
+        try:
+            expires = datetime.fromisoformat(until).replace(tzinfo=UTC)
+        except ValueError:
+            typer.echo(f"--until must be YYYY-MM-DD, got {until!r}.", err=True)
+            raise typer.Exit(2) from None
+    store = _open_store(db)
+    found = _resolve(store, movie)
+    store.add_exclusion(found.jellyfin_item_id, ExclusionKind.SNOOZE, reason, expires)
+    typer.echo(f"Snoozed {found.title} ({found.year}) until {expires.date().isoformat()}.")
+
+
+@app.command()
+def unkeep(
+    movie: Annotated[str, typer.Argument(help="Jellyfin item ID or exact title.")],
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+) -> None:
+    """Remove every active keep rule and snooze for a movie (kept in history)."""
+    store = _open_store(db)
+    found = _resolve(store, movie)
+    n = store.remove_exclusions(found.jellyfin_item_id)
+    typer.echo(f"Removed {n} exclusion(s) for {found.title} ({found.year}).")

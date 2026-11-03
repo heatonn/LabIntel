@@ -38,6 +38,21 @@ class MovieFile(RadarrModel):
     quality: Quality = Field(default_factory=Quality)
 
 
+class Rating(RadarrModel):
+    votes: int | None = None
+    value: float | None = None
+
+
+class Ratings(RadarrModel):
+    tmdb: Rating = Field(default_factory=Rating)
+    imdb: Rating = Field(default_factory=Rating)
+
+
+class Tag(RadarrModel):
+    id: int
+    label: str
+
+
 class Movie(RadarrModel):
     id: int
     title: str
@@ -50,5 +65,7 @@ class Movie(RadarrModel):
     size_on_disk: int | None = None
     path: str | None = None
     quality_profile_id: int | None = None
-    tags: list[int] = Field(default_factory=list)
+    tags: list[int] = Field(default_factory=list)  # tag ids; labels come from /api/v3/tag
+    popularity: float | None = None  # TMDB popularity, as Radarr reports it
+    ratings: Ratings = Field(default_factory=Ratings)
     movie_file: MovieFile | None = None

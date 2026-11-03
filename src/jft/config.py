@@ -66,6 +66,14 @@ class Policy(BaseModel):
     uhd_min_height: int = Field(default=2160, ge=1)
     protect_favorites: bool = True
     protect_in_progress: bool = True
+    # Popular online = likely to be watched later, so keep it (decision 0006). Either
+    # threshold alone protects; set one to null to disable that half.
+    popular_min_votes: int | None = Field(default=5000, ge=0)
+    popular_min_popularity: float | None = Field(default=50.0, ge=0)
+    # Radarr tag names the toolkit reads (keep) and, from V0.1.1, writes (decision 0005).
+    radarr_keep_tag: str = "keep"
+    radarr_deletion_tag: str = "deletion"
+    radarr_transcode_tag: str = "transcode"
     max_evidence_age_hours: int = Field(default=48, ge=1)
 
 

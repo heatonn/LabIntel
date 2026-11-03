@@ -134,11 +134,17 @@ class FakeRadarr:
         self.router = router
         self.movies: dict[str, list[dict]] = {"hd": [], "4k": []}
         self.failures: dict[str, int] = {}  # instance -> HTTP status for every request
+        # Tag id -> label per instance. Movies reference tags by id.
+        self.tags: dict[str, dict[int, str]] = {
+            "hd": {1: "keep", 2: "deletion", 3: "transcode"},
+            "4k": {1: "keep", 2: "deletion", 3: "transcode"},
+        }
         self.routes = {}
         for name, url in RADARR_URLS.items():
             router.get(f"{url}/api/v3/system/status").mock(
                 side_effect=lambda r, name=name: self._status(name)
             )
+            router.get(f"{url}/api/v3/tag").mock(side_effect=lambda r, name=name: self._tags(name))
             self.routes[name] = router.get(f"{url}/api/v3/movie").mock(
                 side_effect=lambda r, name=name: self._movies(name)
             )
@@ -148,6 +154,13 @@ class FakeRadarr:
             return httpx.Response(self.failures[name])
         return httpx.Response(
             200, json={"appName": "Radarr", "instanceName": f"Radarr {name}", "version": "5.14.0"}
+        )
+
+    def _tags(self, name: str) -> httpx.Response:
+        if name in self.failures:
+            return httpx.Response(self.failures[name])
+        return httpx.Response(
+            200, json=[{"id": i, "label": label} for i, label in self.tags[name].items()]
         )
 
     def _movies(self, name: str) -> httpx.Response:

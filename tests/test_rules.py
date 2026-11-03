@@ -349,3 +349,103 @@ def test_review_cleanup_explanation_is_checkable():
         "No recorded playback since 2026-05-03 among 3 checked users. "
         "Last played 2023-06-14 by user-u2. Added 2023-06-14 (radarr). 19.0 GiB."
     )
+
+
+# -- Milestone 4: Radarr keep tag and popularity ------------------------------------------
+
+
+def radarr(**overrides) -> RadarrFact:
+    base = dict(
+        instance="hd",
+        has_file=True,
+        file_added_at=LONG_AGO,
+        added_at=LONG_AGO,
+        file_size=1,
+        resolution=1080,
+        matched_by="tmdb",
+    )
+    return RadarrFact(**{**base, **overrides})
+
+
+def test_radarr_keep_tag_protects_like_a_keep_rule():
+    f = evaluate(
+        facts(radarr=[radarr(tags=["keep"])], states=[played("u1", LONG_AGO)]), ctx(), policy()
+    )
+    assert f.category is Category.PROTECTED and f.reasons == ["radarr_keep_tag"]
+    assert "'keep' tag in Radarr" in f.explanation
+    assert f.radarr_tags == ["keep"]
+
+
+def test_keep_tag_name_comes_from_policy():
+    f = evaluate(
+        facts(radarr=[radarr(tags=["behalten"])]), ctx(), policy(radarr_keep_tag="behalten")
+    )
+    assert f.reasons == ["radarr_keep_tag"]
+    assert (
+        evaluate(
+            facts(radarr=[radarr(tags=["keep"])]), ctx(), policy(radarr_keep_tag="behalten")
+        ).category
+        is Category.NEVER_PLAYED
+    )
+
+
+def test_toolkit_keep_rule_is_reported_before_the_radarr_tag():
+    keep = ExclusionFact(kind="keep", reason=None, created_at=LONG_AGO, expires_at=None)
+    f = evaluate(facts(exclusions=[keep], radarr=[radarr(tags=["keep"])]), ctx(), policy())
+    assert f.reasons == ["keep"]
+
+
+def test_popular_by_votes_protects_an_unwatched_movie():
+    f = evaluate(facts(radarr=[radarr(tmdb_votes=12_400, popularity=3.0)]), ctx(), policy())
+    assert f.category is Category.PROTECTED and f.reasons == ["popular"]
+    assert f.explanation == "Protected: popular (TMDB 12,400 votes, popularity 3)."
+    assert f.tmdb_votes == 12_400
+
+
+def test_popular_by_popularity_score_alone():
+    f = evaluate(facts(radarr=[radarr(tmdb_votes=10, popularity=71.2)]), ctx(), policy())
+    assert f.reasons == ["popular"]
+
+
+def test_obscure_movie_is_not_protected():
+    f = evaluate(facts(radarr=[radarr(tmdb_votes=120, popularity=2.5)]), ctx(), policy())
+    assert f.category is Category.NEVER_PLAYED
+
+
+def test_popularity_thresholds_are_policy_and_null_disables():
+    rows = [radarr(tmdb_votes=6000, popularity=10.0)]
+    assert evaluate(facts(radarr=rows), ctx(), policy()).reasons == ["popular"]
+    assert (
+        evaluate(facts(radarr=rows), ctx(), policy(popular_min_votes=10_000)).category
+        is Category.NEVER_PLAYED
+    )
+    assert (
+        evaluate(facts(radarr=rows), ctx(), policy(popular_min_votes=None)).category
+        is Category.NEVER_PLAYED
+    )
+    assert evaluate(
+        facts(radarr=rows), ctx(), policy(popular_min_votes=None, popular_min_popularity=5)
+    ).reasons == ["popular"]
+
+
+def test_popular_comes_after_favorite_and_before_recently_added():
+    recent = NOW - relativedelta(months=1)
+    rows = [radarr(tmdb_votes=50_000, file_added_at=recent)]
+    assert evaluate(facts(radarr=rows), ctx(), policy()).reasons == ["popular"]
+    assert evaluate(
+        facts(radarr=rows, states=[state("u1", is_favorite=True)]), ctx(), policy()
+    ).reasons == ["favorite"]
+
+
+def test_popularity_takes_the_highest_across_instances():
+    rows = [
+        radarr(tmdb_votes=100, popularity=1.0),
+        radarr(instance="4k", tmdb_votes=9000, popularity=2.0),
+    ]
+    f = evaluate(facts(radarr=rows), ctx(), policy())
+    assert f.tmdb_votes == 9000 and f.reasons == ["popular"]
+
+
+def test_doubt_still_beats_popularity():
+    f = evaluate(facts(radarr=[radarr(tmdb_votes=50_000)], users_failed=["u3"]), ctx(), policy())
+    assert f.category is Category.INSUFFICIENT_DATA

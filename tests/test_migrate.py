@@ -1,6 +1,7 @@
-from sqlalchemy import create_engine, inspect
+from alembic import command
+from sqlalchemy import create_engine, inspect, text
 
-from jft.db.migrate import current_revision, head_revision, upgrade
+from jft.db.migrate import alembic_config, current_revision, head_revision, upgrade
 from jft.db.schema import Base
 from jft.db.store import Store
 
@@ -17,12 +18,22 @@ def test_pre_migration_database_is_stamped_then_upgraded(tmp_path):
     """A jft.db made by create_all (before migrations existed) must keep working."""
     path = tmp_path / "legacy.db"
     engine = create_engine(f"sqlite:///{path}")
-    Base.metadata.create_all(engine)
+    # Build exactly the 0001 schema (what create_all produced back then), then remove the
+    # version marker to look like a file from before migrations existed.
+    cfg = alembic_config(str(engine.url))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0001")
+    with engine.begin() as conn:
+        conn.execute(text("DROP TABLE alembic_version"))
     assert current_revision(engine) is None
+    assert "tags" not in {c["name"] for c in inspect(engine).get_columns("radarr_movies")}
 
-    upgrade(engine)
+    applied = upgrade(engine)
 
+    assert applied == ["0002"]  # stamped as 0001, then only the newer revision applied
     assert current_revision(engine) == head_revision()
+    assert "tags" in {c["name"] for c in inspect(engine).get_columns("radarr_movies")}
 
 
 def test_upgrade_is_idempotent(tmp_path):
@@ -51,5 +62,5 @@ def test_migrations_match_the_models(tmp_path):
 
 def test_store_opens_and_reports_applied_migrations(tmp_path):
     store = Store(tmp_path / "test.db")
-    assert store.applied_migrations == ["0001"]
+    assert store.applied_migrations == ["0001", "0002"]
     assert Store(tmp_path / "test.db").applied_migrations == []

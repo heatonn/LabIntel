@@ -403,6 +403,12 @@ class Store:
                     "file_added_raw",
                     "quality_name",
                     "resolution",
+                    "tags",
+                    "popularity",
+                    "tmdb_votes",
+                    "tmdb_rating",
+                    "imdb_votes",
+                    "imdb_rating",
                 ):
                     setattr(row, field, getattr(rec, field))
                 row.last_seen_scan_id = scan_id
@@ -447,6 +453,36 @@ class Store:
             return RadarrSaveResult(
                 movies_written=written, matched=matched, unmatched=written - matched
             )
+
+    # -- lookup --------------------------------------------------------------------------
+
+    def find_movie(self, query: str) -> Movie:
+        """Resolve a Jellyfin item ID or an exact (case-insensitive) title to one movie.
+
+        Raises LookupError with the candidates when the title is ambiguous or unknown.
+        """
+        with self.session() as s:
+            by_id = s.scalar(select(Movie).where(Movie.jellyfin_item_id == query))
+            if by_id is not None:
+                return by_id
+            matches = s.scalars(
+                select(Movie).where(func.lower(Movie.title) == query.strip().lower())
+            ).all()
+            if len(matches) == 1:
+                return matches[0]
+            if not matches:
+                like = s.scalars(
+                    select(Movie).where(Movie.title.ilike(f"%{query.strip()}%")).limit(8)
+                ).all()
+                hint = (
+                    " Did you mean: "
+                    + "; ".join(f"{m.title} ({m.year}) [{m.jellyfin_item_id}]" for m in like)
+                    if like
+                    else ""
+                )
+                raise LookupError(f"No movie titled {query!r}.{hint}")
+            options = "; ".join(f"{m.title} ({m.year}) [{m.jellyfin_item_id}]" for m in matches)
+            raise LookupError(f"{len(matches)} movies are titled {query!r}; use the ID: {options}")
 
     # -- exclusions ----------------------------------------------------------------------
 

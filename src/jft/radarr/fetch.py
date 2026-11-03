@@ -32,6 +32,12 @@ class RadarrMovieRecord(BaseModel):
     file_added_raw: str | None
     quality_name: str | None
     resolution: int | None
+    tags: list[str] = Field(default_factory=list)  # labels, e.g. ["keep"]
+    popularity: float | None = None
+    tmdb_votes: int | None = None
+    tmdb_rating: float | None = None
+    imdb_votes: int | None = None
+    imdb_rating: float | None = None
 
 
 class RadarrInstanceRecord(BaseModel):
@@ -53,9 +59,15 @@ class RadarrSnapshot(BaseModel):
         return all(i.status == "ok" for i in self.instances)
 
 
-def _record(instance: str, m: Movie) -> RadarrMovieRecord:
+def _record(instance: str, m: Movie, tag_names: dict[int, str]) -> RadarrMovieRecord:
     f = m.movie_file
     return RadarrMovieRecord(
+        tags=sorted(tag_names[t] for t in m.tags if t in tag_names),
+        popularity=m.popularity,
+        tmdb_votes=m.ratings.tmdb.votes,
+        tmdb_rating=m.ratings.tmdb.value,
+        imdb_votes=m.ratings.imdb.votes,
+        imdb_rating=m.ratings.imdb.value,
         instance=instance,
         radarr_id=m.id,
         title=m.title,
@@ -89,6 +101,7 @@ def fetch_radarr(
     for client in clients:
         try:
             status = client.system_status()
+            tag_names = client.tags()
             items = client.movies()
         except RadarrError as e:
             instances.append(RadarrInstanceRecord(name=client.name, status="failed", error=str(e)))
@@ -99,7 +112,7 @@ def fetch_radarr(
             if m.id in seen:
                 continue
             seen.add(m.id)
-            movies.append(_record(client.name, m))
+            movies.append(_record(client.name, m, tag_names))
         instances.append(
             RadarrInstanceRecord(
                 name=client.name, status="ok", version=status.version, movie_count=len(seen)

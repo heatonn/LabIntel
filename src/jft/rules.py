@@ -43,6 +43,19 @@ class Finding(BaseModel):
     latest_activity_user: str | None
     users_checked: int
     size_bytes: int
+    popularity: float | None = None  # TMDB popularity via Radarr, highest across rows
+    tmdb_votes: int | None = None
+    radarr_tags: list[str] = Field(default_factory=list)  # union across the movie's rows
+
+
+def popularity_signals(facts: MovieFacts) -> tuple[float | None, int | None]:
+    pops = [r.popularity for r in facts.radarr if r.popularity is not None]
+    votes = [r.tmdb_votes for r in facts.radarr if r.tmdb_votes is not None]
+    return (max(pops) if pops else None, max(votes) if votes else None)
+
+
+def radarr_tags(facts: MovieFacts) -> list[str]:
+    return sorted({t for r in facts.radarr for t in r.tags})
 
 
 def date_added(facts: MovieFacts) -> tuple[datetime | None, str]:
@@ -94,6 +107,8 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
     last_at, last_by = latest_activity(facts)
     size = total_size(facts)
     checked = len(facts.users_checked)
+    popularity, votes = popularity_signals(facts)
+    tags = radarr_tags(facts)
 
     flags: list[str] = []
     if uhd:
@@ -127,6 +142,9 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             latest_activity_user=last_by,
             users_checked=checked,
             size_bytes=size,
+            popularity=popularity,
+            tmdb_votes=votes,
+            radarr_tags=tags,
         )
 
     # 1. Doubt. Any of these and nothing below may be trusted.
@@ -152,13 +170,19 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             + ".",
         )
 
-    # 2. Manual keep or snooze.
+    # 2. Manual keep or snooze: the toolkit's own rules, or a keep tag set in Radarr.
     active = _active_exclusions(facts, now)
     if active:
         ex = active[0]
         kind = "keep rule" if ex.kind == "keep" else f"snoozed until {_fmt(ex.expires_at)}"
         why = f" ({ex.reason})" if ex.reason else ""
         return finding(Category.PROTECTED, [ex.kind], f"Protected by {kind}{why}.")
+    if policy.radarr_keep_tag in tags:
+        return finding(
+            Category.PROTECTED,
+            ["radarr_keep_tag"],
+            f"Protected by the {policy.radarr_keep_tag!r} tag in Radarr.",
+        )
 
     # 3. Favorite.
     if policy.protect_favorites:
@@ -177,6 +201,25 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
                 ["in_progress"],
                 f"Protected: {len(watching)} user(s) have a resume position.",
             )
+
+    # 4b. Popular online: likely to be watched later, so keep it (decision 0006).
+    by_votes = (
+        policy.popular_min_votes is not None
+        and votes is not None
+        and votes >= policy.popular_min_votes
+    )
+    by_popularity = (
+        policy.popular_min_popularity is not None
+        and popularity is not None
+        and popularity >= policy.popular_min_popularity
+    )
+    if by_votes or by_popularity:
+        parts = []
+        if votes is not None:
+            parts.append(f"TMDB {votes:,} votes")
+        if popularity is not None:
+            parts.append(f"popularity {popularity:.0f}")
+        return finding(Category.PROTECTED, ["popular"], f"Protected: popular ({', '.join(parts)}).")
 
     # 5. Recently added. On-or-after the cutoff protects.
     if added is not None and added >= cutoff:

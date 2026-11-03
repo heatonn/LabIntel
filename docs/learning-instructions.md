@@ -59,7 +59,8 @@ generators, the scan, time handling, testing, tooling.
 To add as milestones land: `db/schema.py` and `db/store.py` (Milestone 2), `http.py` and
 the `radarr/` package (Milestone 2b: the shared read-only guard, a second connector, matching
 by provider IDs), `rules.py` and `facts.py`
-(Milestone 3), `report.py` and the keep/snooze commands (Milestone 4), the file check
+(Milestone 3), `report.py`, the keep/snooze commands, Radarr tags and the popularity rule
+(Milestone 4), the file check
 (Milestone 5), then the web API and frontend (V0.1.1), then Compression Lab and VMAF
 (V0.2) if they exist by then.
 

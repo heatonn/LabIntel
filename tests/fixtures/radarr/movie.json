@@ -15,6 +15,11 @@
   "imdbId": "tt0000001",
   "added": "2024-03-10T18:22:41Z",
   "tags": [],
+  "popularity": 12.345,
+  "ratings": {
+    "imdb": {"votes": 48213, "value": 7.4, "type": "user"},
+    "tmdb": {"votes": 3120, "value": 7.1, "type": "user"}
+  },
   "movieFile": {
     "movieId": 12,
     "relativePath": "Example Movie (2019).mkv",

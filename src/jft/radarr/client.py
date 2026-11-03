@@ -6,7 +6,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from jft.http import DEFAULT_TIMEOUT, readonly_client
-from jft.radarr.models import Movie, SystemStatus
+from jft.radarr.models import Movie, SystemStatus, Tag
 
 
 class RadarrError(Exception):
@@ -73,3 +73,8 @@ class RadarrClient:
         """Every movie Radarr knows about, with its file if it has one. Not paged."""
         path = "/api/v3/movie"
         return self._parse(list[Movie], self._get(path), path)
+
+    def tags(self) -> dict[int, str]:
+        """Tag id -> label. Movies carry only the ids."""
+        path = "/api/v3/tag"
+        return {t.id: t.label for t in self._parse(list[Tag], self._get(path), path)}

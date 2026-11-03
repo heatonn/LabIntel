@@ -178,23 +178,23 @@ def test_skip_radarr_flag(fake_jellyfin, fake_radarr, radarr_env, tmp_path):
     assert fake_radarr.routes["hd"].call_count == 0
 
 
-def test_findings_needs_a_scan(jellyfin_env, tmp_path):
-    missing = runner.invoke(app, ["findings", "--db", str(tmp_path / "none.db")])
+def test_report_needs_a_scan(jellyfin_env, tmp_path):
+    missing = runner.invoke(app, ["report", "--db", str(tmp_path / "none.db")])
     assert missing.exit_code == 2 and "run `jft scan`" in missing.output
     from jft.db.store import Store
 
     Store(tmp_path / "empty.db")
-    empty = runner.invoke(app, ["findings", "--db", str(tmp_path / "empty.db")])
+    empty = runner.invoke(app, ["report", "--db", str(tmp_path / "empty.db")])
     assert empty.exit_code == 1 and "No completed scan" in empty.output
 
 
-def test_findings_summarises_and_lists(fake_jellyfin, jellyfin_env, tmp_path):
+def test_report_summarises_and_lists(fake_jellyfin, jellyfin_env, tmp_path):
     from conftest import seed_library
 
     seed_library(fake_jellyfin)
     db = tmp_path / "test.db"
     assert runner.invoke(app, ["scan", "--db", str(db)]).exit_code == 0
-    result = runner.invoke(app, ["findings", "--db", str(db), "--show", "never_played"])
+    result = runner.invoke(app, ["report", "--db", str(db), "--show", "never_played"])
     assert result.exit_code == 0, result.output
     assert "Scan:      #1 (complete)" in result.output
     assert "Users:     3 in scope" in result.output
@@ -204,3 +204,97 @@ def test_findings_summarises_and_lists(fake_jellyfin, jellyfin_env, tmp_path):
     assert re.search(r"^never_played\s+0\s", result.output, re.M)
     assert "Why protected / doubted:" in result.output
     assert "never_played: 0 movies" in result.output
+
+
+def _scanned(fake_jellyfin, tmp_path):
+    from conftest import seed_library
+
+    seed_library(fake_jellyfin)
+    db = tmp_path / "test.db"
+    assert runner.invoke(app, ["scan", "--db", str(db)]).exit_code == 0
+    return db
+
+
+def test_report_csv_export_scrubs_usernames_by_default(fake_jellyfin, jellyfin_env, tmp_path):
+    db = _scanned(fake_jellyfin, tmp_path)
+    out = tmp_path / "findings.csv"
+    result = runner.invoke(app, ["report", "--db", str(db), "--format", "csv", "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    text = out.read_text(encoding="utf-8")
+    header = text.splitlines()[0]
+    assert header.startswith("jellyfin_item_id,title,year,category,reasons,flags,explanation")
+    assert "admin-user" not in text and "family-user" not in text
+    assert text.count("\n") == 4  # header + 3 movies
+
+    with_users = runner.invoke(
+        app, ["report", "--db", str(db), "--format", "csv", "--include-users"]
+    )
+    assert "family-user" in with_users.stdout or "admin-user" in with_users.stdout
+
+
+def test_report_json_export_to_stdout(fake_jellyfin, jellyfin_env, tmp_path):
+    db = _scanned(fake_jellyfin, tmp_path)
+    result = runner.invoke(app, ["report", "--db", str(db), "--format", "json"])
+    assert result.exit_code == 0, result.output
+    doc = json.loads(result.stdout)
+    assert doc["scan_id"] == 1 and len(doc["findings"]) == 3
+    assert "immediate pool reclaim: unknown" in doc["size_note"]
+    assert {f["category"] for f in doc["findings"]} == {"protected"}
+
+
+def test_keep_snooze_unkeep_change_the_report(fake_jellyfin, jellyfin_env, tmp_path):
+    from conftest import ADMIN_MOVIES, FAMILY_MOVIES
+    from jft.db.store import Store
+
+    db = _scanned(fake_jellyfin, tmp_path)
+    # Make m2 an old never-played title: drop family's resume position and age the dates.
+    fake_jellyfin.items[FAMILY_MOVIES][1]["UserData"]["PlaybackPositionTicks"] = 0
+    assert runner.invoke(app, ["scan", "--db", str(db)]).exit_code == 0
+    with Store(db).session() as s:
+        from datetime import UTC, datetime
+
+        from jft.db.schema import Movie
+
+        m2 = s.scalar(__import__("sqlalchemy").select(Movie).where(Movie.jellyfin_item_id == "m2"))
+        m2.first_seen_at = datetime(2020, 1, 1, tzinfo=UTC)
+        s.commit()
+    before = runner.invoke(app, ["report", "--db", str(db), "--format", "json"])
+    cats = {f["title"]: f["category"] for f in json.loads(before.stdout)["findings"]}
+    assert cats["Movie m2"] == "never_played"
+
+    kept = runner.invoke(app, ["keep", "Movie m2", "--reason", "family", "--db", str(db)])
+    assert kept.exit_code == 0, kept.output
+    after = runner.invoke(app, ["report", "--db", str(db), "--format", "json"])
+    row = next(f for f in json.loads(after.stdout)["findings"] if f["title"] == "Movie m2")
+    assert (
+        row["category"] == "protected"
+        and row["reasons"] == "keep"
+        and "family" in row["explanation"]
+    )
+
+    assert runner.invoke(app, ["unkeep", "Movie m2", "--db", str(db)]).exit_code == 0
+    snoozed = runner.invoke(app, ["snooze", "m2", "--days", "30", "--db", str(db)])
+    assert snoozed.exit_code == 0 and "Snoozed Movie m2" in snoozed.output
+    final = runner.invoke(app, ["report", "--db", str(db), "--format", "json"])
+    row = next(f for f in json.loads(final.stdout)["findings"] if f["title"] == "Movie m2")
+    assert row["reasons"] == "snooze"
+    del ADMIN_MOVIES  # silence unused import
+
+
+def test_keep_rejects_unknown_and_ambiguous_titles(fake_jellyfin, jellyfin_env, tmp_path):
+    db = _scanned(fake_jellyfin, tmp_path)
+    unknown = runner.invoke(app, ["keep", "Nope", "--db", str(db)])
+    assert unknown.exit_code == 2 and "No movie titled 'Nope'" in unknown.output
+    partial = runner.invoke(app, ["keep", "Movie m", "--db", str(db)])
+    assert partial.exit_code == 2 and "Did you mean" in partial.output
+
+
+def test_snooze_needs_exactly_one_duration(fake_jellyfin, jellyfin_env, tmp_path):
+    db = _scanned(fake_jellyfin, tmp_path)
+    assert runner.invoke(app, ["snooze", "m1", "--db", str(db)]).exit_code == 2
+    both = runner.invoke(
+        app, ["snooze", "m1", "--days", "3", "--until", "2027-01-01", "--db", str(db)]
+    )
+    assert both.exit_code == 2
+    bad = runner.invoke(app, ["snooze", "m1", "--until", "soon", "--db", str(db)])
+    assert bad.exit_code == 2 and "YYYY-MM-DD" in bad.output

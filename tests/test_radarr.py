@@ -246,3 +246,28 @@ def test_ids_win_over_filename(saved_library, fake_radarr):
         row = s.scalar(select(RadarrMovie).where(RadarrMovie.radarr_id == 1))
         m2 = s.scalar(select(Movie).where(Movie.jellyfin_item_id == "m2"))
     assert row.movie_id == m2.id and row.matched_by == "tmdb"
+
+
+def test_tags_popularity_and_ratings_are_fetched(fake_radarr):
+    fake_radarr.movies["hd"] = [radarr_movie(1, 1, tags=[1, 3]), radarr_movie(2, 2, tags=[99])]
+    snap = fetch_radarr([client("hd")])
+    one, two = snap.movies
+    assert one.tags == ["keep", "transcode"]
+    assert two.tags == []  # unknown tag id is dropped, not an error
+    assert one.popularity == 12.345 and one.tmdb_votes == 3120 and one.tmdb_rating == 7.1
+    assert one.imdb_votes == 48213 and one.imdb_rating == 7.4
+
+
+def test_tags_and_popularity_are_saved_and_loaded(saved_library, fake_radarr):
+    from datetime import UTC, datetime
+
+    from jft.config import Policy
+    from jft.facts import load_facts
+
+    store, scan_id = saved_library
+    fake_radarr.movies["hd"] = [radarr_movie(1, 1, tags=[1], popularity=80.5)]
+    store.save_radarr(fetch_radarr(clients()), scan_id)
+    _, facts = load_facts(store, Policy(policy_version=1), datetime.now(UTC))
+    m1 = next(f for f in facts if f.jellyfin_item_id == "m1")
+    assert m1.radarr[0].tags == ["keep"] and m1.radarr[0].popularity == 80.5
+    assert m1.radarr[0].tmdb_votes == 3120
