@@ -42,6 +42,12 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
   toolkit should match by filename as a fallback and flag `id_mismatch` so the report lists
   these.
 
+## Decisions from the first findings run (3 Nov 2026)
+
+- Hollyethylene's run of plays on 6-17 May 2025 (a dozen titles on consecutive days, right
+  at the Radarr import) **counts as real viewing**. No date-range or per-account exception;
+  those titles stay review candidates on the ordinary rule.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
