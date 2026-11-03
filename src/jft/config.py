@@ -17,6 +17,39 @@ class Settings(BaseSettings):
     api_key: SecretStr | None = None
 
 
+class RadarrInstance(BaseModel):
+    name: str
+    url: HttpUrl
+    api_key: SecretStr
+
+
+class RadarrSettings(BaseSettings):
+    """Two optional Radarr instances: RADARR_HD_* and RADARR_4K_*. Either may be absent."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    hd_url: HttpUrl | None = Field(default=None, validation_alias="RADARR_HD_URL")
+    hd_api_key: SecretStr | None = Field(default=None, validation_alias="RADARR_HD_API_KEY")
+    uhd_url: HttpUrl | None = Field(default=None, validation_alias="RADARR_4K_URL")
+    uhd_api_key: SecretStr | None = Field(default=None, validation_alias="RADARR_4K_API_KEY")
+
+    def instances(self) -> list[RadarrInstance]:
+        """The configured instances, in order. A URL without a key (or vice versa) is an error."""
+        found: list[RadarrInstance] = []
+        for name, url, key in (
+            ("hd", self.hd_url, self.hd_api_key),
+            ("4k", self.uhd_url, self.uhd_api_key),
+        ):
+            if url is None and key is None:
+                continue
+            if url is None or key is None:
+                raise ValueError(
+                    f"RADARR_{name.upper()}_URL and RADARR_{name.upper()}_API_KEY must both be set"
+                )
+            found.append(RadarrInstance(name=name, url=url, api_key=key))
+        return found
+
+
 class Policy(BaseModel):
     """Versioned cleanup policy. Keys are toolkit settings, not Jellyfin options."""
 

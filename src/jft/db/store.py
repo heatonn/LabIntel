@@ -24,13 +24,23 @@ from jft.db.schema import (
     MediaSource,
     Movie,
     MovieLibrary,
+    RadarrMovie,
+    RadarrRun,
     ScanRun,
     ScanStatus,
     Server,
     User,
     UserItemState,
 )
+from jft.radarr.fetch import RadarrSnapshot
 from jft.scan import CoverageStatus, Snapshot
+
+
+@dataclass
+class RadarrSaveResult:
+    movies_written: int
+    matched: int  # linked to a Jellyfin movie by TMDB or IMDB id
+    unmatched: int
 
 
 @dataclass
@@ -325,6 +335,98 @@ class Store:
             written += 1
         s.flush()
         return written
+
+    # -- Radarr --------------------------------------------------------------------------
+
+    def save_radarr(self, snapshot: RadarrSnapshot, scan_id: int) -> RadarrSaveResult:
+        """Upsert each instance's movies and link them to Jellyfin movies by TMDB, then IMDB.
+
+        Matching uses every movie in the database, not only this scan's, so a title Jellyfin
+        has not re-reported still links. A failed instance leaves its rows untouched.
+        """
+        with self.session() as s:
+            if s.get(ScanRun, scan_id) is None:
+                raise ValueError(f"scan {scan_id} does not exist; call start_scan first")
+            now = snapshot.fetched_at
+            by_tmdb: dict[str, Movie] = {}
+            by_imdb: dict[str, Movie] = {}
+            for movie in s.scalars(select(Movie)).all():
+                ids = movie.provider_ids or {}
+                if ids.get("Tmdb"):
+                    by_tmdb.setdefault(str(ids["Tmdb"]), movie)
+                if ids.get("Imdb"):
+                    by_imdb.setdefault(str(ids["Imdb"]), movie)
+
+            existing = {(r.instance, r.radarr_id): r for r in s.scalars(select(RadarrMovie)).all()}
+            ok_instances = {i.name for i in snapshot.instances if i.status == "ok"}
+            matched_per_instance: dict[str, int] = dict.fromkeys(ok_instances, 0)
+            seen: set[tuple[str, int]] = set()
+            written = matched = 0
+            for rec in snapshot.movies:
+                key = (rec.instance, rec.radarr_id)
+                seen.add(key)
+                row = existing.get(key)
+                if row is None:
+                    row = RadarrMovie(
+                        instance=rec.instance, radarr_id=rec.radarr_id, first_seen_at=now
+                    )
+                    s.add(row)
+                    existing[key] = row
+                for field in (
+                    "title",
+                    "year",
+                    "tmdb_id",
+                    "imdb_id",
+                    "added_at",
+                    "added_raw",
+                    "monitored",
+                    "has_file",
+                    "size_on_disk",
+                    "file_path",
+                    "file_size",
+                    "file_added_at",
+                    "file_added_raw",
+                    "quality_name",
+                    "resolution",
+                ):
+                    setattr(row, field, getattr(rec, field))
+                row.last_seen_scan_id = scan_id
+                row.missing_since = None
+
+                match = by_tmdb.get(str(rec.tmdb_id)) if rec.tmdb_id else None
+                how = "tmdb" if match else None
+                if match is None and rec.imdb_id:
+                    match = by_imdb.get(rec.imdb_id)
+                    how = "imdb" if match else None
+                row.movie_id = match.id if match else None
+                row.matched_by = how
+                written += 1
+                if match:
+                    matched += 1
+                    matched_per_instance[rec.instance] += 1
+
+            # Rows from an instance that answered but no longer lists the movie: missing.
+            for key, row in existing.items():
+                if key[0] in ok_instances and key not in seen and row.missing_since is None:
+                    row.missing_since = now
+
+            for inst in snapshot.instances:
+                s.add(
+                    RadarrRun(
+                        scan_id=scan_id,
+                        instance=inst.name,
+                        status=inst.status,
+                        version=inst.version,
+                        movie_count=inst.movie_count,
+                        matched_count=matched_per_instance.get(inst.name, 0),
+                        error=inst.error,
+                        fetched_at=now,
+                    )
+                )
+            s.commit()
+            return RadarrSaveResult(
+                movies_written=written, matched=matched, unmatched=written - matched
+            )
 
     # -- reading -------------------------------------------------------------------------
 

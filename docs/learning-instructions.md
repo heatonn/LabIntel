@@ -56,7 +56,9 @@ write them; each ends with a *Try it* exercise)
 Existing: project shape, configuration, CLI, HTTP client, API models, paging and
 generators, the scan, time handling, testing, tooling.
 
-To add as milestones land: `db/schema.py` and `db/store.py` (Milestone 2), `policy.py`
+To add as milestones land: `db/schema.py` and `db/store.py` (Milestone 2), `http.py` and
+the `radarr/` package (Milestone 2b: the shared read-only guard, a second connector, matching
+by provider IDs), `policy.py`
 (Milestone 3), `report.py` and the keep/snooze commands (Milestone 4), the file check
 (Milestone 5), then the web API and frontend (V0.1.1), then Compression Lab and VMAF
 (V0.2) if they exist by then.

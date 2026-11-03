@@ -17,12 +17,22 @@ def load_fixture(name: str):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
+def _number(item_id: str) -> int:
+    return int("".join(ch for ch in item_id if ch.isdigit()) or "0")
+
+
 def movie_item(item_id: str, name: str | None = None, **user_data) -> dict:
-    """A movie item shaped like movie_item.json, with an ID, title and UserData overrides."""
+    """A movie item shaped like movie_item.json, with an ID, title and UserData overrides.
+
+    Provider IDs are derived from the item ID ("m1" -> Tmdb 1001, Imdb tt0000001) so Radarr
+    fixtures can match them.
+    """
     item = copy.deepcopy(load_fixture("movie_item.json"))
     item["Id"] = item_id
     item["Name"] = name or f"Movie {item_id}"
     item["MediaSources"][0]["Id"] = f"src-{item_id}"
+    n = _number(item_id)
+    item["ProviderIds"] = {"Imdb": f"tt{n:07d}", "Tmdb": str(1000 + n)}
     item["UserData"] = {
         "PlaybackPositionTicks": 0,
         "PlayCount": 0,
@@ -94,6 +104,63 @@ class FakeJellyfin:
 def fake_jellyfin():
     with respx.mock(base_url=BASE_URL, assert_all_called=False) as router:
         yield FakeJellyfin(router)
+
+
+RADARR_URLS = {"hd": "http://radarr-hd.test:7878", "4k": "http://radarr-4k.test:7878"}
+RADARR_KEYS = {"hd": "hd-not-a-real-key", "4k": "4k-not-a-real-key"}
+
+
+def radarr_movie(radarr_id: int, n: int, **overrides) -> dict:
+    """A Radarr movie shaped like radarr/movie.json whose IDs match Jellyfin item f"m{n}"."""
+    item = copy.deepcopy(load_fixture("../radarr/movie.json"))
+    item["id"] = radarr_id
+    item["title"] = f"Movie m{n}"
+    item["tmdbId"] = 1000 + n
+    item["imdbId"] = f"tt{n:07d}"
+    item["movieFile"]["movieId"] = radarr_id
+    item.update(overrides)
+    return item
+
+
+class FakeRadarr:
+    """Two Radarr instances ("hd" and "4k") on one respx router."""
+
+    def __init__(self, router: respx.MockRouter):
+        self.router = router
+        self.movies: dict[str, list[dict]] = {"hd": [], "4k": []}
+        self.failures: dict[str, int] = {}  # instance -> HTTP status for every request
+        self.routes = {}
+        for name, url in RADARR_URLS.items():
+            router.get(f"{url}/api/v3/system/status").mock(
+                side_effect=lambda r, name=name: self._status(name)
+            )
+            self.routes[name] = router.get(f"{url}/api/v3/movie").mock(
+                side_effect=lambda r, name=name: self._movies(name)
+            )
+
+    def _status(self, name: str) -> httpx.Response:
+        if name in self.failures:
+            return httpx.Response(self.failures[name])
+        return httpx.Response(
+            200, json={"appName": "Radarr", "instanceName": f"Radarr {name}", "version": "5.14.0"}
+        )
+
+    def _movies(self, name: str) -> httpx.Response:
+        if name in self.failures:
+            return httpx.Response(self.failures[name])
+        return httpx.Response(200, json=self.movies[name])
+
+
+@pytest.fixture
+def fake_radarr(fake_jellyfin):
+    return FakeRadarr(fake_jellyfin.router)
+
+
+@pytest.fixture
+def radarr_env(monkeypatch, jellyfin_env):
+    for name, url in RADARR_URLS.items():
+        monkeypatch.setenv(f"RADARR_{name.upper()}_URL", url)
+        monkeypatch.setenv(f"RADARR_{name.upper()}_API_KEY", RADARR_KEYS[name])
 
 
 @pytest.fixture

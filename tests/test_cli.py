@@ -3,7 +3,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from conftest import movie_item
+from conftest import movie_item, radarr_movie
 from jft import __version__
 from jft.cli import app
 
@@ -131,3 +131,47 @@ def test_dry_run_writes_no_database(fake_jellyfin, jellyfin_env, tmp_path):
     result = runner.invoke(app, ["scan", "--dry-run", "--db", str(db)])
     assert result.exit_code == 0, result.output
     assert not db.exists()
+
+
+def test_check_shows_radarr_instances(fake_radarr, radarr_env):
+    fake_radarr.failures["4k"] = 401
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 0, result.output
+    assert "Radarr hd: Radarr 5.14.0 - ok" in result.output
+    assert "Radarr 4k: FAILED" in result.output
+
+
+def test_check_without_radarr_says_so(fake_jellyfin, jellyfin_env):
+    result = runner.invoke(app, ["check"])
+    assert "Radarr:    not configured" in result.output
+
+
+def test_scan_saves_radarr_and_reports_matches(fake_jellyfin, fake_radarr, radarr_env, tmp_path):
+    fake_jellyfin.items[("u-admin", "lib-movies")] = [movie_item("m1"), movie_item("m2")]
+    fake_radarr.movies["hd"] = [radarr_movie(1, 1), radarr_movie(3, 42)]
+    fake_radarr.movies["4k"] = [radarr_movie(9, 1)]
+    db = tmp_path / "test.db"
+    result = runner.invoke(app, ["scan", "--db", str(db)])
+    assert result.exit_code == 0, result.output
+    assert "Radarr hd: 2 movies, 2 with a file" in result.output
+    assert "Radarr:    3 movies saved, 2 matched to Jellyfin, 1 unmatched" in result.output
+
+
+def test_scan_dry_run_fetches_radarr_but_saves_nothing(
+    fake_jellyfin, fake_radarr, radarr_env, tmp_path
+):
+    fake_jellyfin.items[("u-admin", "lib-movies")] = [movie_item("m1")]
+    fake_radarr.movies["hd"] = [radarr_movie(1, 1)]
+    db = tmp_path / "test.db"
+    result = runner.invoke(app, ["scan", "--dry-run", "--db", str(db)])
+    assert result.exit_code == 0, result.output
+    assert "Radarr:    1 movies fetched (dry run, not saved)" in result.output
+    assert not db.exists()
+
+
+def test_skip_radarr_flag(fake_jellyfin, fake_radarr, radarr_env, tmp_path):
+    fake_jellyfin.items[("u-admin", "lib-movies")] = [movie_item("m1")]
+    result = runner.invoke(app, ["scan", "--dry-run", "--skip-radarr"])
+    assert result.exit_code == 0, result.output
+    assert "Radarr" not in result.output
+    assert fake_radarr.routes["hd"].call_count == 0

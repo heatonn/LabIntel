@@ -172,6 +172,59 @@ class ScanRun(Base):
     error: Mapped[str | None] = mapped_column(String)
 
 
+class RadarrMovie(Base):
+    """One Radarr instance's record of a movie, linked to the Jellyfin movie when matched.
+
+    `file_added_at` is the trustworthy "when was this added" date; Jellyfin's DateCreated
+    uses file modification times and is wrong for some titles (docs/setup-notes.md).
+    """
+
+    __tablename__ = "radarr_movies"
+    __table_args__ = (UniqueConstraint("instance", "radarr_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instance: Mapped[str] = mapped_column(String)  # "hd" or "4k"
+    radarr_id: Mapped[int] = mapped_column(Integer)
+    movie_id: Mapped[int | None] = mapped_column(ForeignKey("movies.id"), index=True)
+    matched_by: Mapped[str | None] = mapped_column(String)  # "tmdb", "imdb" or None
+    title: Mapped[str] = mapped_column(String)
+    year: Mapped[int | None] = mapped_column(Integer)
+    tmdb_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    imdb_id: Mapped[str | None] = mapped_column(String, index=True)
+    added_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    added_raw: Mapped[str | None] = mapped_column(String)
+    monitored: Mapped[bool] = mapped_column(Boolean)
+    has_file: Mapped[bool] = mapped_column(Boolean)
+    size_on_disk: Mapped[int | None] = mapped_column(Integer)
+    file_path: Mapped[str | None] = mapped_column(String)
+    file_size: Mapped[int | None] = mapped_column(Integer)
+    file_added_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    file_added_raw: Mapped[str | None] = mapped_column(String)
+    quality_name: Mapped[str | None] = mapped_column(String)
+    resolution: Mapped[int | None] = mapped_column(Integer)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class RadarrRun(Base):
+    """Per scan, per instance: did the Radarr fetch succeed? Kept apart from scan_runs so
+    adding Radarr needed no change to an existing table (no migrations yet)."""
+
+    __tablename__ = "radarr_runs"
+    __table_args__ = (UniqueConstraint("scan_id", "instance"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"), index=True)
+    instance: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String)
+    version: Mapped[str | None] = mapped_column(String)
+    movie_count: Mapped[int] = mapped_column(Integer, default=0)
+    matched_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String)
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
 class Exclusion(Base):
     """A manual keep rule or snooze. Toolkit state only; Jellyfin never sees these."""
 

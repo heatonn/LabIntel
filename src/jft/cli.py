@@ -7,9 +7,11 @@ import typer
 from pydantic import ValidationError
 
 from jft import __version__
-from jft.config import Policy, Settings, load_policy
+from jft.config import Policy, RadarrSettings, Settings, load_policy
 from jft.db.store import Store
 from jft.jellyfin.client import JellyfinClient, JellyfinError
+from jft.radarr.client import RadarrClient, RadarrError
+from jft.radarr.fetch import fetch_radarr
 from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
 
 DEFAULT_POLICY = Path("policy.yaml")
@@ -40,6 +42,16 @@ def _client() -> JellyfinClient:
         typer.echo("JELLYFIN_URL and JELLYFIN_API_KEY must be set (see .env.example).", err=True)
         raise typer.Exit(2)
     return JellyfinClient(str(settings.url), settings.api_key.get_secret_value())
+
+
+def _radarr_clients() -> list[RadarrClient]:
+    """Configured Radarr instances, or an empty list when none are set."""
+    try:
+        instances = RadarrSettings().instances()
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from None
+    return [RadarrClient(i.name, str(i.url), i.api_key.get_secret_value()) for i in instances]
 
 
 @app.command()
@@ -104,6 +116,17 @@ def check(
     for warning in warnings:
         typer.echo(f"Warning:   {warning}")
 
+    clients = _radarr_clients()
+    if not clients:
+        typer.echo("Radarr:    not configured (optional; see .env.example)")
+    for client in clients:
+        with client:
+            try:
+                status = client.system_status()
+                typer.echo(f"Radarr {client.name}: {status.app_name} {status.version} - ok")
+            except RadarrError as e:
+                typer.echo(f"Radarr {client.name}: FAILED - {e}")
+
 
 @app.command()
 def scan(
@@ -118,11 +141,15 @@ def scan(
     ] = None,
     db: Annotated[Path, typer.Option(help="SQLite database to save into.")] = DEFAULT_DB,
     policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
+    skip_radarr: Annotated[
+        bool, typer.Option("--skip-radarr", help="Don't fetch from Radarr even if configured.")
+    ] = False,
 ) -> None:
-    """Fetch movies and per-user watch state from Jellyfin and save them locally.
+    """Fetch movies and per-user watch state from Jellyfin (and Radarr) and save them locally.
 
-    Only ever reads from Jellyfin. The one thing written is the local database file.
+    Only ever reads from Jellyfin and Radarr. The one thing written is the local database file.
     """
+    radarr_clients = [] if skip_radarr else _radarr_clients()
     loaded = _policy(policy)
     store: Store | None = None
     scan_id: int | None = None
@@ -158,6 +185,24 @@ def scan(
             + (f", {result.users_kept} failed user(s) kept old data" if result.users_kept else "")
         )
 
+    radarr_line: str | None = None
+    if radarr_clients:
+        try:
+            radarr = fetch_radarr(radarr_clients, progress=lambda line: typer.echo(line, err=True))
+        finally:
+            for client in radarr_clients:
+                client.close()
+        if store is not None and scan_id is not None:
+            saved = store.save_radarr(radarr, scan_id)
+            radarr_line = (
+                f"Radarr:    {saved.movies_written} movies saved, {saved.matched} matched to "
+                f"Jellyfin, {saved.unmatched} unmatched"
+            )
+        else:
+            radarr_line = f"Radarr:    {len(radarr.movies)} movies fetched (dry run, not saved)"
+        if not radarr.complete:
+            radarr_line += "  (INCOMPLETE)"
+
     if output is not None:
         output.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
         typer.echo(f"Wrote snapshot to {output}")
@@ -179,5 +224,7 @@ def scan(
     for c in snapshot.coverage:
         if c.status is CoverageStatus.FAILED:
             typer.echo(f"  failed: user {c.user_id} / library {c.library_id}: {c.error}")
+    if radarr_line:
+        typer.echo(radarr_line)
     for warning in snapshot.warnings:
         typer.echo(f"Warning:   {warning}")

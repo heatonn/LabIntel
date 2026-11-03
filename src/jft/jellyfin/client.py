@@ -10,12 +10,14 @@ from typing import Any
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from jft.http import DEFAULT_TIMEOUT, ReadOnlyViolation, readonly_client
 from jft.jellyfin.models import ItemsPage, MovieItem, SystemInfo, User, VirtualFolder
+
+__all__ = ["JellyfinAuthError", "JellyfinClient", "JellyfinError", "ReadOnlyViolation"]
 
 DEFAULT_PAGE_SIZE = 200
 DEFAULT_STATE_PAGE_SIZE = 1000
 IDS_PER_REQUEST = 100
-DEFAULT_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 MOVIE_FIELDS = "Path,MediaSources,DateCreated,ProviderIds"
 
 
@@ -31,15 +33,6 @@ class JellyfinAuthError(JellyfinError):
     """The server rejected the API key (401/403)."""
 
 
-class ReadOnlyViolation(JellyfinError):
-    """Code tried to send a non-GET request."""
-
-
-def _require_get(request: httpx.Request) -> None:
-    if request.method != "GET":
-        raise ReadOnlyViolation(f"Refusing {request.method} {request.url.path}: client is GET-only")
-
-
 class JellyfinClient:
     def __init__(
         self,
@@ -52,11 +45,8 @@ class JellyfinClient:
     ):
         self.page_size = page_size
         self.state_page_size = state_page_size
-        self.http = httpx.Client(
-            base_url=base_url,
-            headers={"Authorization": f'MediaBrowser Token="{api_key}"'},
-            timeout=timeout,
-            event_hooks={"request": [_require_get]},
+        self.http = readonly_client(
+            base_url, {"Authorization": f'MediaBrowser Token="{api_key}"'}, timeout
         )
 
     def __enter__(self) -> "JellyfinClient":
