@@ -25,6 +25,10 @@ __pycache__/
 # Jellyfin database copies
 jellyfin.db*
 
+# Scan snapshots (contain usernames and media paths)
+snapshot*.json
+snap*.json
+
 # Test media and tools
 testing Grounds/
 *.mkv
