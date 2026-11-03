@@ -11,14 +11,18 @@ Python and wants to understand how a real project is put together. It must teach
 *concepts*, explain *why* each library and design decision was chosen over its
 alternatives, and leave the reader able to rebuild the project without looking.
 
-The Milestone 1 version already exists and is the baseline for tone, depth and structure:
+The V0.1 version (Milestones 0 to 4) exists and is the baseline for tone, depth and
+structure:
 
 - Claude Doc: https://claude.ai/artifact/GY582GiqJUN8iLqTcNgBLs
-- PDF snapshot: `docs/Building-the-Jellyfin-Toolkit.pdf` (41 pages, Milestone 1 only)
+- PDF snapshot: `docs/Building-the-Jellyfin-Toolkit.pdf` (V0.1 complete, 3 Nov 2026)
+- Companion: `docs/V0.1-Changes-by-Module.pdf` (every file, what changed per milestone and
+  why; Claude Doc https://claude.ai/artifact/MaC9hbVgyGtwVmk7BrrqHe)
 
-The final document extends that baseline to cover every milestone. Do not start from
-scratch; keep the existing sections, update them where the code changed, and add new
-ones.
+The final document extends that baseline to cover every later milestone (V0.1.1 tagging,
+V0.1.2 web UI, V0.2 Compression Lab and VMAF, ...). Do not start from scratch; keep the
+existing sections, update them where the code changed, and add new ones. Update the
+changes-by-module document the same way, one section per module.
 
 ## Audience and voice
 
@@ -53,16 +57,14 @@ ones.
 **Part 2: The code, file by file** (one section per module, in the order you would
 write them; each ends with a *Try it* exercise)
 
-Existing: project shape, configuration, CLI, HTTP client, API models, paging and
-generators, the scan, time handling, testing, tooling.
+Existing (V0.1): project shape, configuration, CLI, HTTP client, API models, paging and
+generators, the scan, time handling, testing, tooling, persistence (schema and store),
+migrations, the Radarr connector and matching, facts and rules, the report and review
+commands. Part 1 also has a relational-database primer.
 
-To add as milestones land: `db/schema.py` and `db/store.py` (Milestone 2), `http.py` and
-the `radarr/` package (Milestone 2b: the shared read-only guard, a second connector, matching
-by provider IDs), `rules.py` and `facts.py`
-(Milestone 3), `report.py`, the keep/snooze commands, Radarr tags and the popularity rule
-(Milestone 4), the file check
-(Milestone 5), then the web API and frontend (V0.1.1), then Compression Lab and VMAF
-(V0.2) if they exist by then.
+To add as milestones land: the deletion tag and the write allowlist (V0.1.1), the file
+check (Milestone 5, if built), the web API and frontend (V0.1.2), then Compression Lab and
+VMAF (V0.2) if they exist by then.
 
 Each Part 2 section covers: what the file does; the concepts it uses; why it is built
 this way and what the obvious alternative was; which tests cover it and what they
@@ -91,8 +93,11 @@ and the final architecture will each need one).
 - Real incidents from development, which make the best teaching material. Known ones
   so far: the SSH key sitting untracked next to the code; `dataDownload.py` passing a
   key path as a password; the 65x slow first scan and the details-once fix; the 1010 vs
-  945 vs 863 movie-count gap and its three causes; the B008 ruff rule; the test that was
-  wrong before the code was.
+  945 vs 863 movie-count gap and its three causes; the B008 ruff rule; the tests that were
+  wrong before the code was (the failed admin's details request; the missing-movie link
+  order); `DateCreated` being file mtime; Radarr's import dates clustering at its own
+  setup; the thirteen misidentified titles found by file-name matching; the popularity
+  threshold moved after reading the export; the `%` in Windows SQLite URLs vs configparser.
 
 ## Deliverables
 
