@@ -64,8 +64,8 @@ connector records Sonarr's season numbers and does not try to be clever.
 ## Marking seasons in Sonarr (owner's choice, 3 Nov 2026)
 
 Sonarr tags are **per series**, not per season. The owner chose: **unmonitor the candidate
-seasons** in Sonarr, and put one series-level tag, `season-deletion`, on any series that has
-at least one marked season. Unmonitoring is Sonarr's own per-season flag, so a marked season
+seasons** in Sonarr, and put one series-level tag (`deletion`, the label already in use) on
+any series that has at least one marked season. Unmonitoring is Sonarr's own per-season flag, so a marked season
 is visible in the series view, Sonarr stops upgrading it, and a later Jellyseerr request
 re-monitors and re-grabs it: exactly the "remove now, re-request later" workflow. The tag
 makes the affected series filterable in one list.
@@ -79,6 +79,33 @@ the owner re-monitors by hand is unmonitored again on the next run if it still q
 season to keep gets a keep rule or the series gets the `keep` tag. Seasons that were already
 unmonitored for the owner's own reasons before the toolkit touched them are recorded as such
 in the journal and never re-monitored by the toolkit.
+
+**The owner's existing Sonarr convention, which the toolkit adopts (3 Nov 2026).** The
+first Sonarr scan showed the vocabulary already in use on series: `deletion` (14 series),
+`transcoded` (4), `transcodedgoodqual` (1), `needtranscode` (1), `keep` (2), `dub` (2), plus
+Jellyseerr's requester tags (`1-noah`, ...). Unmonitoring is how the owner stops Sonarr
+re-downloading a season that was transcoded by hand. So:
+
+- **Unmonitoring is the shared mechanism for every disposition.** A season marked for
+  deletion *and* a season marked for transcoding are both unmonitored; the series tag says
+  which: `deletion`, `needtranscode` (awaiting), `transcoded` (done; `transcodedgoodqual`
+  counts as done). The toolkit uses these labels, not invented ones; they are policy keys
+  (`sonarr_deletion_tag: deletion`, `sonarr_need_transcode_tag: needtranscode`,
+  `sonarr_transcoded_tags: [transcoded, transcodedgoodqual]`, `sonarr_keep_tag: keep`).
+- **Pre-existing unmonitored seasons are classified by their series tags, not re-monitored.**
+  98 seasons with files were already unmonitored: 27 on series tagged `transcoded*`, 71 on
+  series with no disposition tag at all (One Piece S01–S22, The Rookie S08, ...). The owner's
+  stated reason for the untagged ones is also "transcoded", so the first `jft mark` run
+  for shows lists them and offers, with one approval, to tag their series `transcoded` so
+  Sonarr and the toolkit agree. Until tagged they are reported as `unmonitored_untagged`.
+- **Series-level unmonitoring** (Supernatural, It's Always Sunny, Top Gear, all tagged
+  `transcoded`) is treated the same way: the owner's decision, left alone.
+- **Re-monitoring applies only to deletion.** A transcoded or need-transcode season must
+  stay unmonitored or Sonarr re-downloads the original. Only a season the toolkit itself
+  unmonitored *for deletion* is re-monitored when it is watched again.
+- The `transcoded` tag is set by whatever did the transcoding: the owner today, the
+  Compression Lab's full-film path (V0.3+) later. V0.2 never sets `transcoded`, only
+  `deletion` and, for large protected seasons, `needtranscode` (with approval).
 
 **Reconciliation is two-way (owner, 3 Nov 2026).** If a season the toolkit unmonitored is
 watched again (any in-scope user starts it, so the rules no longer make it a candidate), the
