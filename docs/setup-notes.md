@@ -117,6 +117,8 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - First season findings (M3, same day): 554 protected, 107 never played (1.09 TiB), 11
   review cleanup (184 GiB), 30 doubted (28 for undated plays, 2 Jericho seasons with no
   files). 26 protected seasons over 50 GiB are transcode candidates. Details in decision 0012.
+- **Owner's ruling (4 Nov 2026): keep only the top 10% of shows by popularity.** Sonarr's
+  IMDb vote counts put that cut at 370,000 (28 series, Breaking Bad down to One Piece).
 
 ## Answers to check on the server (Milestone 1)
 
