@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from jft import __version__
+from jft import __version__, season_report
 from jft.config import Policy, RadarrSettings, Settings, SonarrSettings, load_policy
 from jft.db.schema import ExclusionKind
 from jft.db.store import Store
@@ -20,6 +20,8 @@ from jft.radarr.tags import apply_plan, describe, plan_tags, plan_unmark
 from jft.report import SortKey, listing_lines, sort_findings, summary_lines, to_csv, to_json
 from jft.rules import Category, evaluate_all
 from jft.scan import CoverageStatus, fetch_snapshot, select_libraries, show_libraries
+from jft.season_facts import load_season_facts
+from jft.season_rules import evaluate_seasons
 from jft.shows import fetch_shows
 from jft.sonarr.client import SonarrClient, SonarrError
 from jft.sonarr.fetch import fetch_sonarr
@@ -29,6 +31,11 @@ class ReportFormat(StrEnum):
     TEXT = "text"
     CSV = "csv"
     JSON = "json"
+
+
+class ReportKind(StrEnum):
+    MOVIES = "movies"
+    SEASONS = "seasons"
 
 
 DEFAULT_POLICY = Path("policy.yaml")
@@ -291,7 +298,7 @@ def scan(
             saved = store.save_sonarr(shows, scan_id)
             sonarr_line = (
                 f"Sonarr:    {saved.series_new} new series, {saved.series_updated} updated, "
-                f"{saved.seasons_written} seasons written"
+                f"{saved.seasons_written} seasons written, {saved.matched} matched to Jellyfin"
                 + (
                     f", {saved.series_marked_missing} marked missing"
                     if saved.series_marked_missing
@@ -355,6 +362,17 @@ def _evaluate(db: Path, policy: Path, store: Store | None = None):
     return loaded, ctx, evaluate_all(facts, ctx, loaded)
 
 
+def _evaluate_seasons(db: Path, policy: Path, store: Store | None = None):
+    loaded = _policy(policy)
+    store = store or _open_store(db)
+    now = datetime.now(UTC)
+    ctx, facts = load_season_facts(store, loaded, now)
+    if ctx.scan_id is None:
+        typer.echo(f"No completed shows scan in {db}; name a TV library in the policy.", err=True)
+        raise typer.Exit(1)
+    return loaded, ctx, evaluate_seasons(facts, ctx, loaded)
+
+
 @app.command()
 def report(
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
@@ -371,11 +389,17 @@ def report(
     include_users: Annotated[
         bool, typer.Option("--include-users", help="Put usernames in the output.")
     ] = False,
+    kind: Annotated[
+        ReportKind, typer.Option("--kind", help="movies (default) or seasons (V0.2).")
+    ] = ReportKind.MOVIES,
 ) -> None:
     """Apply the cleanup rules to the latest scan and print or export the findings.
 
     Reads the local database only. Sizes are logical bytes selected for review.
     """
+    if kind is ReportKind.SEASONS:
+        _season_report(db, policy, fmt, out, show, sort, limit, include_users)
+        return
     loaded, ctx, findings = _evaluate(db, policy)
     chosen = sort_findings([f for f in findings if show is None or f.category is show], sort)
 
@@ -399,6 +423,41 @@ def report(
     else:
         out.write_text(text, encoding="utf-8")
         typer.echo(f"Wrote {len(chosen)} findings to {out}", err=True)
+
+
+def _season_report(
+    db: Path,
+    policy: Path,
+    fmt: ReportFormat,
+    out: Path | None,
+    show: Category | None,
+    sort: SortKey,
+    limit: int,
+    include_users: bool,
+) -> None:
+    loaded, ctx, findings = _evaluate_seasons(db, policy)
+    chosen = season_report.sort_season_findings(
+        [f for f in findings if show is None or f.category is show], sort
+    )
+    if fmt is ReportFormat.TEXT:
+        for line in season_report.summary_lines(ctx, loaded, findings):
+            typer.echo(line)
+        if show is not None:
+            typer.echo("")
+            typer.echo(f"{show.value}: {len(chosen)} seasons (showing up to {limit})")
+            for line in season_report.listing_lines(chosen, include_users, limit):
+                typer.echo(line)
+        return
+    text = (
+        season_report.to_csv(chosen, include_users)
+        if fmt is ReportFormat.CSV
+        else season_report.to_json(ctx, loaded, chosen, include_users)
+    )
+    if out is None:
+        typer.echo(text, nl=False)
+    else:
+        out.write_text(text, encoding="utf-8")
+        typer.echo(f"Wrote {len(chosen)} season findings to {out}", err=True)
 
 
 @app.command(hidden=True)

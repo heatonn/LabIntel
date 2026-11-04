@@ -89,6 +89,19 @@ class EvidenceContext(BaseModel):
     missing_users: list[str] = Field(default_factory=list)  # gone from the server
 
 
+def scope_users(users: list[User], policy: Policy) -> tuple[set[str], list[str], list[str]]:
+    """Split the users table by the policy: (in-scope IDs, excluded by policy, gone)."""
+    present = [u for u in users if u.missing_since is None]
+    if policy.user_scope == "all":
+        in_scope = {u.jellyfin_id for u in present}
+    else:
+        wanted = set(policy.user_scope)
+        in_scope = {u.jellyfin_id for u in present if u.jellyfin_id in wanted}
+    excluded = sorted(u.jellyfin_id for u in present if u.jellyfin_id not in in_scope)
+    missing = sorted(u.jellyfin_id for u in users if u.missing_since is not None)
+    return in_scope, excluded, missing
+
+
 def load_facts(
     store: Store, policy: Policy, eval_time: datetime
 ) -> tuple[EvidenceContext, list[MovieFacts]]:
@@ -100,24 +113,15 @@ def load_facts(
             .limit(1)
         )
         users = s.scalars(select(User)).all()
-        if policy.user_scope == "all":
-            in_scope = [u for u in users if u.missing_since is None]
-        else:
-            wanted = set(policy.user_scope)
-            in_scope = [u for u in users if u.jellyfin_id in wanted and u.missing_since is None]
-        in_scope_ids = {u.jellyfin_id for u in in_scope}
+        in_scope_ids, excluded, missing = scope_users(users, policy)
         ctx = EvidenceContext(
             eval_time=eval_time,
             scan_id=scan.id if scan else None,
             scan_status=scan.status if scan else None,
             scan_fetched_at=scan.fetched_at if scan else None,
             in_scope_users=sorted(in_scope_ids),
-            excluded_users=sorted(
-                u.jellyfin_id
-                for u in users
-                if u.jellyfin_id not in in_scope_ids and u.missing_since is None
-            ),
-            missing_users=sorted(u.jellyfin_id for u in users if u.missing_since is not None),
+            excluded_users=excluded,
+            missing_users=missing,
         )
 
         # Coverage from the latest usable scan: (user_jid, library_jid) -> status

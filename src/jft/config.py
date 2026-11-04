@@ -88,6 +88,9 @@ class Policy(BaseModel):
     first_season_inactivity_months: int = Field(default=12, ge=1)
     last_season_recent_air_months: int = Field(default=6, ge=1)
     large_season_gib: float | None = Field(default=50.0, ge=0)
+    # Sonarr reports IMDb-scale vote counts (median 28k on this server, Breaking Bad 2.7M),
+    # so series have their own popularity threshold; null disables it.
+    series_popular_min_votes: int | None = Field(default=200_000, ge=0)
     sonarr_keep_tag: str = "keep"
     sonarr_deletion_tag: str = "deletion"
     sonarr_need_transcode_tag: str = "needtranscode"

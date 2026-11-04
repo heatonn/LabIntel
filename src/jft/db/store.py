@@ -78,6 +78,7 @@ class SonarrSaveResult:
     series_updated: int = 0
     series_marked_missing: int = 0
     seasons_written: int = 0
+    matched: int = 0  # Sonarr series linked to a Jellyfin series
 
 
 @dataclass
@@ -837,6 +838,10 @@ class Store:
                     ):
                         row.missing_since = now
                 s.flush()
+                # Match here too: on a fresh database Sonarr is saved after the shows, and
+                # the first scan would otherwise link nothing until the next one.
+                jellyfin_series = s.scalars(select(Series).where(Series.missing_since.is_(None)))
+                result.matched = self._match_sonarr(s, {r.jellyfin_id: r for r in jellyfin_series})
 
             s.add(
                 SonarrRun(

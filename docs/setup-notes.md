@@ -74,11 +74,13 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - **Existing disposition tags on series:** `deletion` 14, `transcoded` 4,
   `transcodedgoodqual` 1, `needtranscode` 1, `keep` 2, `dub` 2. The owner unmonitors
   transcoded seasons so Sonarr does not re-download them. Of the 98 unmonitored seasons with
-  files, 27 are on `transcoded*` series (transcoded; stay unmonitored forever) and 71 (One
-  Piece S01-S22, The Rookie S08, ...) are on series with no disposition tag: those are the
-  owner's hand-marked **deletion candidates**, re-monitorable if watched. Supernatural, It's
-  Always Sunny and Top Gear are unmonitored at the series level with `transcoded`.
-  The toolkit adopts these labels (decision 0009).
+  files, 27 are on `transcoded*` series (transcoded; stay unmonitored forever) and 71 (The
+  Rookie S08, ...) are on series with no disposition tag: those are the owner's hand-marked
+  **deletion candidates**, re-monitorable if watched. Supernatural, It's Always Sunny and
+  Top Gear are unmonitored at the series level with `transcoded`. The toolkit adopts these
+  labels (decision 0009). *Correction (scan #7, 4 Nov 2026):* One Piece carries `keep` and
+  `transcoded`, so its unmonitored seasons S01-S22 are transcoded, not deletion candidates;
+  the rules count 91 transcoded seasons (50 season-level, 41 on the three series-level ones).
 - Largest seasons: One Piece S21 (275 GiB), Gurren Lagann S01 (174), Moriarty the Patriot
   S01 (170), Black Clover S01 (116), FMA: Brotherhood S01 (113). Anime first seasons dominate,
   which the first-season tier will keep longer by design.
@@ -112,6 +114,9 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
   the "last season still airing" rule must fall back to Sonarr's `next_airing` for those.
 - Largest series by episode count: One Piece 1,180, How It's Made 416, SpongeBob 361,
   South Park 336, Supernatural 327.
+- First season findings (M3, same day): 554 protected, 107 never played (1.09 TiB), 11
+  review cleanup (184 GiB), 30 doubted (28 for undated plays, 2 Jericho seasons with no
+  files). 26 protected seasons over 50 GiB are transcode candidates. Details in decision 0012.
 
 ## Answers to check on the server (Milestone 1)
 
