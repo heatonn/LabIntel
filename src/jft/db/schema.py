@@ -243,6 +243,75 @@ class RadarrRun(Base):
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
+class SonarrSeries(Base):
+    """One Sonarr series (revision 0004). Linked to a Jellyfin series in V0.2 M2."""
+
+    __tablename__ = "sonarr_series"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sonarr_id: Mapped[int] = mapped_column(Integer, unique=True)
+    title: Mapped[str] = mapped_column(String)
+    year: Mapped[int | None] = mapped_column(Integer)
+    tvdb_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    imdb_id: Mapped[str | None] = mapped_column(String, index=True)
+    path: Mapped[str | None] = mapped_column(String)
+    series_type: Mapped[str | None] = mapped_column(String)
+    status: Mapped[str | None] = mapped_column(String)
+    ended: Mapped[bool] = mapped_column(Boolean)
+    monitored: Mapped[bool] = mapped_column(Boolean)
+    added_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    added_raw: Mapped[str | None] = mapped_column(String)
+    tags: Mapped[list | None] = mapped_column(JSON)
+    votes: Mapped[int | None] = mapped_column(Integer)
+    rating: Mapped[float | None] = mapped_column(Float)
+    last_season_number: Mapped[int | None] = mapped_column(Integer)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    seasons: Mapped[list["SonarrSeason"]] = relationship(
+        back_populates="series", cascade="all, delete-orphan"
+    )
+
+
+class SonarrSeason(Base):
+    """One season of a Sonarr series: file counts, sizes, air dates, import dates."""
+
+    __tablename__ = "sonarr_seasons"
+    __table_args__ = (UniqueConstraint("sonarr_series_id", "season_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sonarr_series_id: Mapped[int] = mapped_column(ForeignKey("sonarr_series.id"), index=True)
+    season_number: Mapped[int] = mapped_column(Integer)
+    monitored: Mapped[bool] = mapped_column(Boolean)
+    episode_count: Mapped[int] = mapped_column(Integer)
+    total_episode_count: Mapped[int] = mapped_column(Integer)
+    episode_file_count: Mapped[int] = mapped_column(Integer)
+    size_on_disk: Mapped[int] = mapped_column(Integer)
+    previous_airing: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    next_airing: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    earliest_file_added_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    latest_file_added_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    files_observed: Mapped[bool] = mapped_column(Boolean)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    series: Mapped[SonarrSeries] = relationship(back_populates="seasons")
+
+
+class SonarrRun(Base):
+    __tablename__ = "sonarr_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"), unique=True)
+    status: Mapped[str] = mapped_column(String)
+    version: Mapped[str | None] = mapped_column(String)
+    series_count: Mapped[int] = mapped_column(Integer, default=0)
+    season_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String)
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
 class RadarrTagAction(Base):
     """Journal of every tag the toolkit added or removed in Radarr (revision 0003).
 

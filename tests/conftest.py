@@ -207,6 +207,100 @@ def fake_radarr(fake_jellyfin):
     return FakeRadarr(fake_jellyfin.router)
 
 
+SONARR_URL = "http://sonarr.test:8989"
+SONARR_KEY = "sonarr-not-a-real-key"
+
+
+def sonarr_series(
+    sonarr_id: int, n: int, seasons: dict[int, int] | None = None, **overrides
+) -> dict:
+    """A series shaped like sonarr/series.json. `seasons` maps season number -> file count
+    (10 episodes each); default is seasons 1 and 2 with files."""
+    item = copy.deepcopy(load_fixture("../sonarr/series.json"))
+    item["id"] = sonarr_id
+    item["title"] = f"Show s{n}"
+    item["tvdbId"] = 300000 + n
+    item["imdbId"] = f"tt{300000 + n:07d}"
+    item["path"] = f"/data/tv/Show s{n}"
+    if seasons is not None:
+        item["seasons"] = [item["seasons"][0]] + [
+            {
+                "seasonNumber": num,
+                "monitored": True,
+                "statistics": {
+                    "previousAiring": f"20{14 + num}-10-01T00:00:00Z",
+                    "episodeFileCount": files,
+                    "episodeCount": 10,
+                    "totalEpisodeCount": 10,
+                    "sizeOnDisk": files * 2_000_000_000,
+                    "percentOfEpisodes": 100.0 * files / 10,
+                },
+            }
+            for num, files in sorted(seasons.items())
+        ]
+    item.update(overrides)
+    return item
+
+
+def sonarr_file(file_id: int, series_id: int, season: int, episode: int, **overrides) -> dict:
+    item = copy.deepcopy(load_fixture("../sonarr/episodefile.json"))
+    item["id"] = file_id
+    item["seriesId"] = series_id
+    item["seasonNumber"] = season
+    item["path"] = f"/data/tv/series{series_id}/Season {season:02d}/S{season:02d}E{episode:02d}.mkv"
+    item.update(overrides)
+    return item
+
+
+class FakeSonarr:
+    def __init__(self, router: respx.MockRouter):
+        self.router = router
+        self.series: list[dict] = []
+        self.files: dict[int, list[dict]] = {}  # series id -> episode files
+        self.tags: dict[int, str] = {1: "keep", 2: "season-deletion"}
+        self.failures: dict[str, int] = {}  # "status" / "series" / "tag" / "files:<id>"
+        router.get(f"{SONARR_URL}/api/v3/system/status").mock(side_effect=self._status)
+        router.get(f"{SONARR_URL}/api/v3/tag").mock(side_effect=self._tags)
+        router.get(f"{SONARR_URL}/api/v3/series").mock(side_effect=self._series)
+        self.files_route = router.get(f"{SONARR_URL}/api/v3/episodefile").mock(
+            side_effect=self._files
+        )
+
+    def _status(self, request) -> httpx.Response:
+        if "status" in self.failures:
+            return httpx.Response(self.failures["status"])
+        return httpx.Response(200, json={"appName": "Sonarr", "version": "4.0.15.2941"})
+
+    def _tags(self, request) -> httpx.Response:
+        if "tag" in self.failures:
+            return httpx.Response(self.failures["tag"])
+        return httpx.Response(
+            200, json=[{"id": i, "label": label} for i, label in self.tags.items()]
+        )
+
+    def _series(self, request) -> httpx.Response:
+        if "series" in self.failures:
+            return httpx.Response(self.failures["series"])
+        return httpx.Response(200, json=self.series)
+
+    def _files(self, request) -> httpx.Response:
+        series_id = int(request.url.params["seriesId"])
+        if f"files:{series_id}" in self.failures:
+            return httpx.Response(self.failures[f"files:{series_id}"])
+        return httpx.Response(200, json=self.files.get(series_id, []))
+
+
+@pytest.fixture
+def fake_sonarr(fake_jellyfin):
+    return FakeSonarr(fake_jellyfin.router)
+
+
+@pytest.fixture
+def sonarr_env(monkeypatch, jellyfin_env):
+    monkeypatch.setenv("SONARR_URL", SONARR_URL)
+    monkeypatch.setenv("SONARR_API_KEY", SONARR_KEY)
+
+
 @pytest.fixture
 def radarr_env(monkeypatch, jellyfin_env):
     for name, url in RADARR_URLS.items():

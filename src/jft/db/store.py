@@ -33,17 +33,29 @@ from jft.db.schema import (
     ScanRun,
     ScanStatus,
     Server,
+    SonarrRun,
+    SonarrSeason,
+    SonarrSeries,
     User,
     UserItemState,
 )
 from jft.radarr.fetch import RadarrSnapshot
 from jft.scan import CoverageStatus, Snapshot
+from jft.sonarr.fetch import SonarrSnapshot
 
 
 def _basename(path: str) -> str:
     """Case-folded final path component, whatever the separator (Radarr and Jellyfin may
     see the same share through different mounts, so only the file name is comparable)."""
     return path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+
+
+@dataclass
+class SonarrSaveResult:
+    series_new: int = 0
+    series_updated: int = 0
+    series_marked_missing: int = 0
+    seasons_written: int = 0
 
 
 @dataclass
@@ -454,6 +466,113 @@ class Store:
             return RadarrSaveResult(
                 movies_written=written, matched=matched, unmatched=written - matched
             )
+
+    # -- Sonarr --------------------------------------------------------------------------
+
+    def save_sonarr(self, snapshot: SonarrSnapshot, scan_id: int) -> SonarrSaveResult:
+        """Upsert series and seasons by Sonarr ID. A failed fetch records a run and changes
+        no rows; a season whose files were not observed keeps its previous import dates."""
+        with self.session() as s:
+            if s.get(ScanRun, scan_id) is None:
+                raise ValueError(f"scan {scan_id} does not exist; call start_scan first")
+            now = snapshot.fetched_at
+            result = SonarrSaveResult()
+            if snapshot.status == "ok":
+                existing = {r.sonarr_id: r for r in s.scalars(select(SonarrSeries)).all()}
+                seen: set[int] = set()
+                for rec in snapshot.series:
+                    seen.add(rec.sonarr_id)
+                    row = existing.get(rec.sonarr_id)
+                    if row is None:
+                        row = SonarrSeries(
+                            sonarr_id=rec.sonarr_id, title=rec.title, first_seen_at=now
+                        )
+                        s.add(row)
+                        existing[rec.sonarr_id] = row
+                        result.series_new += 1
+                    else:
+                        result.series_updated += 1
+                    for field in (
+                        "title",
+                        "year",
+                        "tvdb_id",
+                        "imdb_id",
+                        "path",
+                        "series_type",
+                        "status",
+                        "ended",
+                        "monitored",
+                        "added_at",
+                        "added_raw",
+                        "tags",
+                        "votes",
+                        "rating",
+                        "last_season_number",
+                    ):
+                        setattr(row, field, getattr(rec, field))
+                    row.last_seen_scan_id = scan_id
+                    row.missing_since = None
+                for sonarr_id, row in existing.items():
+                    if sonarr_id not in seen and row.missing_since is None:
+                        row.missing_since = now
+                        result.series_marked_missing += 1
+                s.flush()
+
+                seasons_by_key = {
+                    (x.sonarr_series_id, x.season_number): x
+                    for x in s.scalars(select(SonarrSeason)).all()
+                }
+                seen_seasons: set[tuple[int, int]] = set()
+                for rec in snapshot.seasons:
+                    series_row = existing[rec.sonarr_series_id]
+                    key = (series_row.id, rec.season_number)
+                    seen_seasons.add(key)
+                    row = seasons_by_key.get(key)
+                    if row is None:
+                        row = SonarrSeason(
+                            sonarr_series_id=series_row.id, season_number=rec.season_number
+                        )
+                        s.add(row)
+                        seasons_by_key[key] = row
+                    for field in (
+                        "monitored",
+                        "episode_count",
+                        "total_episode_count",
+                        "episode_file_count",
+                        "size_on_disk",
+                        "previous_airing",
+                        "next_airing",
+                    ):
+                        setattr(row, field, getattr(rec, field))
+                    if rec.files_observed:
+                        row.earliest_file_added_at = rec.earliest_file_added_at
+                        row.latest_file_added_at = rec.latest_file_added_at
+                    row.files_observed = rec.files_observed
+                    row.last_seen_scan_id = scan_id
+                    row.missing_since = None
+                    result.seasons_written += 1
+                for key, row in seasons_by_key.items():
+                    if (
+                        key not in seen_seasons
+                        and row.missing_since is None
+                        and key[0] in {existing[x].id for x in seen}
+                    ):
+                        row.missing_since = now
+                s.flush()
+
+            s.add(
+                SonarrRun(
+                    scan_id=scan_id,
+                    status=snapshot.status,
+                    version=snapshot.version,
+                    series_count=len(snapshot.series),
+                    season_count=len(snapshot.seasons),
+                    error=snapshot.error,
+                    fetched_at=now,
+                )
+            )
+            s.commit()
+            return result
 
     # -- Radarr tags ----------------------------------------------------------------------
 

@@ -50,6 +50,22 @@ class RadarrSettings(BaseSettings):
         return found
 
 
+class SonarrSettings(BaseSettings):
+    """One optional Sonarr instance (it manages both the Shows and Anime libraries)."""
+
+    model_config = SettingsConfigDict(env_prefix="SONARR_", env_file=".env", extra="ignore")
+
+    url: HttpUrl | None = None
+    api_key: SecretStr | None = None
+
+    def configured(self) -> bool:
+        if self.url is None and self.api_key is None:
+            return False
+        if self.url is None or self.api_key is None:
+            raise ValueError("SONARR_URL and SONARR_API_KEY must both be set")
+        return True
+
+
 class Policy(BaseModel):
     """Versioned cleanup policy. Keys are toolkit settings, not Jellyfin options."""
 

@@ -9,7 +9,7 @@ import typer
 from pydantic import ValidationError
 
 from jft import __version__
-from jft.config import Policy, RadarrSettings, Settings, load_policy
+from jft.config import Policy, RadarrSettings, Settings, SonarrSettings, load_policy
 from jft.db.schema import ExclusionKind
 from jft.db.store import Store
 from jft.facts import load_facts
@@ -20,6 +20,8 @@ from jft.radarr.tags import apply_plan, describe, plan_tags, plan_unmark
 from jft.report import SortKey, listing_lines, sort_findings, summary_lines, to_csv, to_json
 from jft.rules import Category, evaluate_all
 from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
+from jft.sonarr.client import SonarrClient, SonarrError
+from jft.sonarr.fetch import fetch_sonarr
 
 
 class ReportFormat(StrEnum):
@@ -37,6 +39,18 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 @app.callback()
 def main() -> None:
     """Read-only Jellyfin library intelligence and cleanup reports."""
+
+
+def _sonarr_client() -> SonarrClient | None:
+    """The configured Sonarr instance, GET-only, or None when none is set."""
+    try:
+        settings = SonarrSettings()
+        if not settings.configured():
+            return None
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from None
+    return SonarrClient(str(settings.url), settings.api_key.get_secret_value())
 
 
 def _policy(path: Path) -> Policy:
@@ -148,6 +162,17 @@ def check(
             except RadarrError as e:
                 typer.echo(f"Radarr {client.name}: FAILED - {e}")
 
+    sonarr = _sonarr_client()
+    if sonarr is None:
+        typer.echo("Sonarr:    not configured (optional; see .env.example)")
+    else:
+        with sonarr:
+            try:
+                status = sonarr.system_status()
+                typer.echo(f"Sonarr:    {status.app_name} {status.version} - ok")
+            except SonarrError as e:
+                typer.echo(f"Sonarr:    FAILED - {e}")
+
 
 @app.command()
 def scan(
@@ -165,12 +190,16 @@ def scan(
     skip_radarr: Annotated[
         bool, typer.Option("--skip-radarr", help="Don't fetch from Radarr even if configured.")
     ] = False,
+    skip_sonarr: Annotated[
+        bool, typer.Option("--skip-sonarr", help="Don't fetch from Sonarr even if configured.")
+    ] = False,
 ) -> None:
-    """Fetch movies and per-user watch state from Jellyfin (and Radarr) and save them locally.
+    """Fetch movies and per-user watch state from Jellyfin (and Radarr, Sonarr) and save them.
 
-    Only ever reads from Jellyfin and Radarr. The one thing written is the local database file.
+    Only ever reads from the servers. The one thing written is the local database file.
     """
     radarr_clients = [] if skip_radarr else _radarr_clients()
+    sonarr_client = None if skip_sonarr else _sonarr_client()
     loaded = _policy(policy)
     store: Store | None = None
     scan_id: int | None = None
@@ -224,6 +253,29 @@ def scan(
         if not radarr.complete:
             radarr_line += "  (INCOMPLETE)"
 
+    sonarr_line: str | None = None
+    if sonarr_client is not None:
+        with sonarr_client:
+            shows = fetch_sonarr(sonarr_client, progress=lambda line: typer.echo(line, err=True))
+        if store is not None and scan_id is not None:
+            saved = store.save_sonarr(shows, scan_id)
+            sonarr_line = (
+                f"Sonarr:    {saved.series_new} new series, {saved.series_updated} updated, "
+                f"{saved.seasons_written} seasons written"
+                + (
+                    f", {saved.series_marked_missing} marked missing"
+                    if saved.series_marked_missing
+                    else ""
+                )
+            )
+        else:
+            sonarr_line = (
+                f"Sonarr:    {len(shows.series)} series, {len(shows.seasons)} seasons fetched "
+                "(dry run, not saved)"
+            )
+        if not shows.complete:
+            sonarr_line += "  (INCOMPLETE)"
+
     if output is not None:
         output.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
         typer.echo(f"Wrote snapshot to {output}")
@@ -247,6 +299,8 @@ def scan(
             typer.echo(f"  failed: user {c.user_id} / library {c.library_id}: {c.error}")
     if radarr_line:
         typer.echo(radarr_line)
+    if sonarr_line:
+        typer.echo(sonarr_line)
     for warning in snapshot.warnings:
         typer.echo(f"Warning:   {warning}")
 
