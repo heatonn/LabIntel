@@ -11,7 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def test_repo_policy_file_loads():
     policy = load_policy(REPO_ROOT / "policy.yaml")
     assert policy.policy_version == 1
-    assert policy.inactivity_months == 6
+    # The owner's windows (decision 0013): transcode sooner than delete, first seasons longer.
+    assert policy.inactivity_months == 4 and policy.first_season_inactivity_months == 9
+    assert policy.popular_min_votes == 13_400 and policy.series_popular_min_votes == 370_000
     assert policy.user_scope == "all"
 
 
