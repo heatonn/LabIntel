@@ -59,6 +59,24 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - First tagging run on movies (3 Nov 2026): 326 `deletion` tags added, 6 hand-set ones removed
   because the rules protect those titles (owner chose to let the rules win).
 
+## Sonarr findings (3 Nov 2026, scan #5)
+
+- 267 series (220 standard, 47 anime; 183 ended, 81 continuing, 2 upcoming, 1 deleted),
+  1,213 seasons, 700 with files, **12.74 TiB on disk**: shows are a bigger pool than movies.
+- 247 first seasons and 198 last seasons have files; 10 seasons are still airing; 4 specials
+  seasons have files.
+- **98 seasons with files are already unmonitored** by the owner. The toolkit must record
+  these as pre-existing and never re-monitor them (decision 0009).
+- Sonarr series carry **requester tags** (`1-noah`, `42-jerryluvsrice`, `9-hollyethylene`,
+  ...), evidently set by Jellyseerr; Radarr has the same on some movies. That says who asked
+  for a show without a Jellyseerr connector. Candidate for an M3 flag/rule: the requester's
+  own watch state is more telling than the average user's.
+- Largest seasons: One Piece S21 (275 GiB), Gurren Lagann S01 (174), Moriarty the Patriot
+  S01 (170), Black Clover S01 (116), FMA: Brotherhood S01 (113). Anime first seasons dominate,
+  which the first-season tier will keep longer by design.
+- Import dates run 2025-04-22 to 2026-11-03: as with Radarr, the earliest cluster is the
+  library import, not the true add date.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
