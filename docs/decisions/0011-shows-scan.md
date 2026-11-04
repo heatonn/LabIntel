@@ -22,8 +22,9 @@ Date: 2026-11-03. Status: accepted.
   `shows_runs`; `sonarr_series.series_id` + `matched_by`. Migration `0005`.
 - `Store.save_shows`: upsert by Jellyfin id; library links and missing marking under the
   movie rules (observed libraries, complete scans only); episode states written with a
-  SQLite `INSERT ... ON CONFLICT DO UPDATE` in chunks of 5,000; failed users keep their
-  rows; then Sonarr series matched by TVDB id, IMDb id, then folder name.
+  SQLite `INSERT ... ON CONFLICT DO UPDATE` in chunks of 3,000 rows (`EPISODE_STATE_CHUNK`);
+  failed users keep their rows; then Sonarr series matched by TVDB id, IMDb id, then folder
+  name.
 - `jft scan` runs the shows scan when the policy names a TV library and reports
   `Shows: N new series, ... episode states written`.
 - Policy keys for the rules to come: `season_min_episodes_played` (3; owner's rule that
@@ -41,6 +42,7 @@ Date: 2026-11-03. Status: accepted.
 | Core bulk upsert for episode states | The ORM select-then-update used for movie states | ~800,000 rows per scan (12,000 episodes x 66 users); loading them as ORM objects each scan would take minutes and gigabytes. The movie path stays as it is (55,000 rows). |
 | Series matched to Sonarr by TVDB, then IMDb, then folder name | Title matching | TVDB is Sonarr's key; folder name catches misidentifications the way file name did for movies. |
 | Absent episodes marked missing when their series is present or was just marked missing | Only when the series is present | A removed series takes its episodes with it; the first version missed that and a test caught it. |
+| Bulk upsert chunks of 3,000 rows | 5,000 | The first real scan crashed with `sqlite3.OperationalError`: SQLite accepts at most 32,766 bound parameters per statement, and 5,000 rows x 9 columns is 45,000. 3,000 x 9 = 27,000 leaves room if a column is added. A test now saves 6,000 states. |
 | `shows_runs` separate from `scan_runs` | Columns on `scan_runs` | Same reason as `radarr_runs`: no change to an existing table's shape. |
 | The 3-episode threshold is a policy key now, applied in M3 | Hard-coding it in the rules later | The owner set the number; the rules will read it. |
 

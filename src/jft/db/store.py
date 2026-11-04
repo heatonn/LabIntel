@@ -59,6 +59,9 @@ def _basename(path: str) -> str:
     return path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
 
 
+EPISODE_STATE_CHUNK = 3000  # rows per bulk upsert; 9 columns x 3000 = 27,000 < 32,766
+
+
 @dataclass
 class ShowsSaveResult:
     series_new: int = 0
@@ -671,9 +674,11 @@ class Store:
                         "scan_id": scan_id,
                     }
                 )
+            # SQLite allows at most 32,766 bound parameters per statement; nine columns per
+            # row means a chunk must stay under ~3,600 rows. 5,000 failed on the real scan.
             table = UserEpisodeState.__table__
-            for i in range(0, len(rows), 5000):
-                chunk = rows[i : i + 5000]
+            for i in range(0, len(rows), EPISODE_STATE_CHUNK):
+                chunk = rows[i : i + EPISODE_STATE_CHUNK]
                 stmt = sqlite_insert(table).values(chunk)
                 stmt = stmt.on_conflict_do_update(
                     index_elements=["episode_id", "user_id"],

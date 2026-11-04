@@ -276,3 +276,14 @@ def test_scan_command_skips_shows_without_a_tv_library(fake_jellyfin, jellyfin_e
     db = tmp_path / "test.db"
     result = runner.invoke(app, ["scan", "--db", str(db)])
     assert result.exit_code == 0 and "Shows:" not in result.output
+
+
+def test_bulk_upsert_handles_more_rows_than_one_sqlite_statement_allows(store, fake_jellyfin):
+    """The real scan failed at 5,000 rows x 9 columns (SQLite's 32,766-parameter limit)."""
+    seed_library(fake_jellyfin)
+    seed_show(fake_jellyfin, seasons=tuple(range(1, 21)), episodes=150)  # 3,000 episodes
+    result, _ = saved(store, fake_jellyfin)
+    assert result.episode_states_written == 6000  # 2 users with access
+    assert store.counts()["user_episode_states"] == 6000
+    again, _ = saved(store, fake_jellyfin)
+    assert again.episode_states_written == 6000 and store.counts()["user_episode_states"] == 6000
