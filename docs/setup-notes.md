@@ -48,6 +48,17 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
   at the Radarr import) **counts as real viewing**. No date-range or per-account exception;
   those titles stay review candidates on the ordinary rule.
 
+## Shows (V0.2), owner's rulings 3 Nov 2026
+
+- One Sonarr instance manages both the *Shows* and *Anime* libraries (no 4K instance).
+- Findings are **per season**, so someone slowly working through a show keeps the season they
+  are on while earlier/later seasons can be judged on their own.
+- **First seasons are kept longer** than the rest. Later seasons can be deleted and
+  re-requested if someone wants them again.
+- Order of work: Shows (V0.2), then Compression Lab + VMAF (V0.3), then the web UI (V0.4).
+- First tagging run on movies (3 Nov 2026): 326 `deletion` tags added, 6 hand-set ones removed
+  because the rules protect those titles (owner chose to let the rules win).
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
