@@ -1,5 +1,5 @@
 policy_version: 1
-inactivity_months: 6
+inactivity_months: 4       # was 6; owner tightened it 4 Nov 2026 (decision 0013)
 libraries:                 # library names to scan; "all" = every movies-type library
   - Movies
   - Ornelas' Oddities      # mixed-content; only its Movie items are scanned
@@ -8,7 +8,7 @@ libraries:                 # library names to scan; "all" = every movies-type li
 user_scope: all            # or a list of Jellyfin user IDs; excluded users appear on the report
 uhd_inactivity_months: 3   # 4K files get half the window: they cost far more space
 uhd_min_height: 2160
-popular_min_votes: 6500    # TMDB votes; a popular film is kept even if unwatched here (owner, 3 Nov 2026)
+popular_min_votes: 13400   # TMDB votes; the top 10% of movies here, as for shows (owner, 4 Nov 2026)
 popular_min_popularity: 50 # TMDB popularity score, as Radarr reports it; null disables
 radarr_keep_tag: keep      # a Radarr tag that protects a movie like a keep rule
 radarr_deletion_tag: deletion
@@ -16,7 +16,7 @@ radarr_transcode_tag: transcode
 
 # Shows (V0.2). Findings are per season.
 season_min_episodes_played: 3     # fewer played episodes than this is sampling, not viewing
-first_season_inactivity_months: 12 # first seasons are kept longer than inner ones
+first_season_inactivity_months: 9  # first seasons are kept longer than inner ones (was 12; owner, 4 Nov 2026)
 last_season_recent_air_months: 6   # a last season that aired this recently is protected
 large_season_gib: 50               # flag seasons this big as transcode candidates
 series_popular_min_votes: 370000   # IMDb votes as Sonarr reports them; the owner keeps only the top 10% of shows (4 Nov 2026); null disables

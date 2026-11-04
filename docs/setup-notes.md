@@ -120,6 +120,19 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - **Owner's ruling (4 Nov 2026): keep only the top 10% of shows by popularity.** Sonarr's
   IMDb vote counts put that cut at 370,000 (28 series, Breaking Bad down to One Piece).
 
+## What-if over scan #7 (4 Nov 2026): what each protection holds
+
+Candidate pools before: movies 2,309 GiB, seasons 1,409 GiB. GiB held per protection:
+recently added 1,460 / 3,828 (movies / seasons), popular 1,265 / 755, favourite 955 / 2,202,
+in progress 853 / 2,801, recent activity 435 / 184. Simulated tweaks: inactivity 6 to 4
+months +526 / +630; to 3 months +966 / +786; first-season window 12 to 9 +203, to 6 +711;
+movie votes 6,500 to 13,400 (top 10%) about +450; shows popularity off only +55; favourites
+off (movies) +164; a 3-month grace for never-watched additions +579 / +1,891; favourites
+protecting only watched seasons up to +726; stale resume positions +363 / +125. The 28
+seasons doubted for undated plays are all protected by something else. The 26 protected
+seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first three
+(decision 0013); candidate pools after: movies 3,264 GiB, seasons 2,241 GiB.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
