@@ -31,8 +31,9 @@ then activity, first hit wins, flags ride along.
 3. **Favorite**: any in-scope user favorited the series.
 4. **In progress**: any in-scope user has a resume position in the season, or has played
    some but not all of its episodes (`PlayedPercentage` strictly between 0 and 100).
-5. **Ongoing**: the season has an episode that aired within the window, or is still airing.
-   A show people are keeping up with is not a cleanup candidate.
+5. **Ongoing**: the season is the show's last and has an episode that aired within
+   `last_season_recent_air_months`, or has episodes still to air. A show people are keeping
+   up with is not a cleanup candidate.
 6. **Recently added**: the season's earliest file import (Sonarr) on or after the cutoff.
 7. **Recent activity**: latest play of any episode in the season on or after the cutoff.
 8. **Popular**: series-level TVDB/IMDb votes above a policy threshold (from Sonarr's
@@ -40,10 +41,18 @@ then activity, first hit wins, flags ride along.
 9. **Never played**: no in-scope user has played any episode of the season.
 10. **Review cleanup**: otherwise.
 
-**First-season rule.** Season 1 (and specials are never candidates) uses
-`first_season_inactivity_months` (proposed default 12) instead of `inactivity_months` (6).
-The reason is the owner's: a first season is what someone tries; later seasons are what
-someone re-requests once they are hooked. The window is a policy key so it can be tuned.
+**Three tiers of season (owner, 3 Nov 2026).** The goal is to remove as much as possible
+while the show stays watchable for a new viewer and for a current one:
+
+| Season | Window | Why |
+|---|---|---|
+| Inner seasons | `inactivity_months` (6) | Easiest to remove; anyone who wants them re-requests |
+| First season | `first_season_inactivity_months` (proposed 12) | What a new viewer tries first; keep it available longer |
+| Last season, while its latest episode aired within `last_season_recent_air_months` (6) or the show is still airing | protected by the **ongoing** rule | What current viewers are watching or waiting on |
+
+A last season whose final episode aired more than six months ago is an inner season for
+cleanup purposes. Specials (season 0) are never candidates. All three numbers are policy
+keys.
 
 **Anime.** Same rules; anime libraries often have one long "season 1", which the first-season
 rule then keeps longer by design. Absolute-numbered shows are a known Sonarr wrinkle; the
@@ -52,20 +61,24 @@ connector records Sonarr's season numbers and does not try to be clever.
 **Size.** A season's size is the sum of its episode files, as Sonarr reports them; the same
 "logical bytes, reclaim unknown" caveat applies.
 
-## Marking seasons in Sonarr: the open design question
+## Marking seasons in Sonarr (owner's choice, 3 Nov 2026)
 
-Sonarr tags are **per series**, not per season, so the movie approach (one `deletion` tag on
-the thing to delete) does not transfer directly. Options, to decide before V0.2 M4:
+Sonarr tags are **per series**, not per season. The owner chose: **unmonitor the candidate
+seasons** in Sonarr, and put one series-level tag, `season-deletion`, on any series that has
+at least one marked season. Unmonitoring is Sonarr's own per-season flag, so a marked season
+is visible in the series view, Sonarr stops upgrading it, and a later Jellyseerr request
+re-monitors and re-grabs it: exactly the "remove now, re-request later" workflow. The tag
+makes the affected series filterable in one list.
 
-| Option | How it looks in Sonarr | Trade-off |
-|---|---|---|
-| Per-season tag labels on the series: `deletion-s02`, `deletion-s03` | Filterable by tag; several tags on a series | Tags accumulate; label format must be parsed back; still reversible and visible |
-| Unmonitor the season in Sonarr | Native per-season flag; Sonarr stops upgrading it | Overloads "monitored" with a meaning it does not have; the owner may unmonitor for other reasons |
-| Toolkit-side list only; owner deletes season files in Sonarr by hand | No Sonarr write at all | Loses the "see it where you act" property that made the movie tag useful |
-
-Proposed: per-season tag labels (`deletion-s02`), created on demand like the movie tag, with
-the same reconciliation, journal and allowlist. Re-requesting a deleted season later goes
-through Jellyseerr or Sonarr's own search as today; the toolkit does not need to be involved.
+Consequences for the write allowlist: unmonitoring a season is `PUT /api/v3/series/{id}` with
+the full series object, so the Sonarr client must keep the object as last fetched and the
+guard must verify that the body differs from it *only* in `seasons[].monitored` (and `tags`
+for the series tag). Reconciliation is the same shape as movies: the set of seasons that
+should be unmonitored-for-deletion versus the set that is, journalled per season. A season
+the owner re-monitors by hand is unmonitored again on the next run if it still qualifies; a
+season to keep gets a keep rule or the series gets the `keep` tag. Seasons that were already
+unmonitored for the owner's own reasons before the toolkit touched them are recorded as such
+in the journal and never re-monitored by the toolkit.
 
 ## Milestones
 
