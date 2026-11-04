@@ -85,6 +85,34 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - Import dates run 2025-04-22 to 2026-11-03: as with Radarr, the earliest cluster is the
   library import, not the true add date.
 
+## Jellyfin shows findings (4 Nov 2026, scan #7)
+
+- The first attempt (scan #6) crashed in the episode-state bulk upsert: 5,000 rows x 9
+  columns exceeds SQLite's 32,766-parameter limit. Chunks are 3,000 rows now. The movie,
+  Radarr and Sonarr parts of #6 had already been saved; nothing on the server was touched.
+- The full scan took **15 minutes** (movies ~1 min, shows ~14 min for 4 libraries x 65 users).
+  Acceptable for a nightly run; the light per-user request pattern holds at 11,234 episodes.
+- *Shows*: 127 series, 6,014 episodes, 65 of 66 users; *Anime*: 131 series, 5,220 episodes,
+  56 of 66 users. 258 series, 702 seasons, 11,234 episodes, **681,225 episode states**
+  (7,461 played). `Guest` and `hudson` see fewer series (parental rating limits), like movies.
+- **Every Jellyfin series matched a Sonarr one**: 256 by TVDB id, 2 by IMDb id (Death Note,
+  Smoking Behind the Supermarket with You: Jellyfin has no TVDB id for those). The 9 Sonarr
+  series with no Jellyfin counterpart all have **zero files** (Batman 1966, BattleBots Pro
+  League 2026, Tomorrow's Joe, ...): requested but never downloaded, nothing to judge.
+- 702 Jellyfin seasons vs 700 Sonarr seasons with files: near one-to-one, so season findings
+  can key on Sonarr's (series, season number) and look up Jellyfin's season by number.
+- Watch state: 388 seasons have any play at all, 305 seasons have at least one user with
+  **3 or more played episodes** (the owner's threshold), 197 have only a resume position
+  somewhere. So roughly 400 of the 700 seasons on disk were never watched by anyone.
+- Heaviest viewers: Hollyethylene 1,874 played episodes, Quinn 1,022, noah 981, then a long
+  tail (Arjun 336, Elijahcornish67 319). As with movies, Hollyethylene's May 2025 plays
+  (1,486 episode last-played dates in that month) look like a bulk "mark played".
+- Last-played dates run April 2025 to today; the autumn 2026 months show real activity
+  (Sept 673, Oct 590). 365 episodes have no premiere date (specials and unmatched episodes);
+  the "last season still airing" rule must fall back to Sonarr's `next_airing` for those.
+- Largest series by episode count: One Piece 1,180, How It's Made 416, SpongeBob 361,
+  South Park 336, Supernatural 327.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space

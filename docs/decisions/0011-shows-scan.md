@@ -48,5 +48,5 @@ Date: 2026-11-03. Status: accepted.
 
 ## Not done yet
 
-The real scan has not run with TV libraries selected; the first run will show whether the
-light request pattern holds at 12,000 episodes. Season rules (M3) and the report (M4).
+Season rules (M3) and the report (M4). The first real scan (4 Nov 2026, scan #7) ran in
+15 minutes and matched all 258 Jellyfin series to Sonarr; findings in `docs/setup-notes.md`.
