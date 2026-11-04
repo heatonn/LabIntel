@@ -80,6 +80,26 @@ season to keep gets a keep rule or the series gets the `keep` tag. Seasons that 
 unmonitored for the owner's own reasons before the toolkit touched them are recorded as such
 in the journal and never re-monitored by the toolkit.
 
+**Reconciliation is two-way (owner, 3 Nov 2026).** If a season the toolkit unmonitored is
+watched again (any in-scope user starts it, so the rules no longer make it a candidate), the
+next `jft mark` run **re-monitors it** in Sonarr, journalled like the unmonitor was. Only
+seasons the toolkit itself unmonitored are ever re-monitored; the 98 seasons the owner had
+unmonitored before the toolkit existed are left exactly as they are. Removing the
+`season-deletion` tag from a series follows the same rule: it is removed when no season of
+the series is marked any more.
+
+**Transcoding is the other disposition for shows, and sizes drive it (owner, 3 Nov 2026).**
+Popular, very large shows (One Piece: several seasons over 100 GiB each, watched by many
+accounts) should not be deleted but can be transcoded hard before quality suffers. So:
+
+- Season rows in the report carry size, episode count and a watch count, and the report can
+  be sorted by size so the biggest seasons are visible whatever their verdict.
+- A season that is protected by activity or popularity but large is a **transcode
+  candidate**, not a deletion candidate. In V0.2 the report flags it (`large`, threshold a
+  policy key, proposed `large_season_gib: 50`); in V0.3 the Compression Lab turns that into
+  measured sample encodes and the `transcode` disposition, applied per season.
+- A season carries `deletion` or `transcode` but never both, as for movies (0005, 0006).
+
 ## Milestones
 
 - **V0.2 M1, Sonarr connector.** GET-only client (`X-Api-Key`), models for series (with
