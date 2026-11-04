@@ -150,8 +150,16 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
   `jft scan` refreshes the local mirror.
 - Later the same day the three rule changes landed (decision 0015: 3-month grace for
   unwatched additions, favourites by season, stale resume positions). Candidate pools:
-  movies 3,837 GiB, seasons 3,819 GiB. Pending, not applied: 208 movie tags, 65 season
-  unmonitors and 46 series tags.
+  movies 3,837 GiB, seasons 3,819 GiB.
+- **Second marking runs (4 Nov 2026, after 0015), owner approved both prompts:** Radarr
+  208 `deletion` tags added (0 failed; 526 of 1,018 HD movies and 6 of 25 4K now carry it);
+  Sonarr 65 seasons unmonitored and 46 series tagged (0 failed; 277 unmonitored seasons with
+  files, 114 series tagged). Verified read-only: live state matches the latest journal
+  action everywhere. Three movies the first run tagged (Seven Samurai, the two Violet
+  Evergarden films) now carry `keep` instead: the owner swapped the tag by hand, the rules
+  protect them, and the toolkit left them alone, as designed. Ghost in the Shell SAC S03 was
+  re-monitored in the first run (added in July, inside the old window) and unmonitored again
+  today (past the 3-month grace): the one flip-flop the rule change caused.
 
 ## Answers to check on the server (Milestone 1)
 
