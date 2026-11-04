@@ -203,8 +203,30 @@ def test_plan_remonitors_a_marked_season_the_rules_now_protect(world, fake_jelly
             journal=world.season_journal_state(),
         )
         assert [r.season_number for r in plan.monitor] == [1] and plan.unmonitor == []
-        assert plan.tag_removes == [(7, "Show s1")]  # nothing marked once S1 is back
+        assert plan.tag_removes == []  # the owner set that tag; only toolkit tags come off
         assert "unmonitored by hand before the toolkit ran" in "\n".join(describe(plan, findings))
+        world.add_season_actions(
+            [
+                SonarrSeasonAction(
+                    created_at=datetime.now(UTC),
+                    sonarr_id=7,
+                    title="Show s1",
+                    season_number=None,
+                    action="tag_add",
+                    tag="deletion",
+                    toolkit_version="test",
+                    ok=True,
+                )
+            ]
+        )
+        ours = plan_seasons(
+            findings=findings,
+            fresh=raw,
+            tag_names=names,
+            policy=policy,
+            journal=world.season_journal_state(),
+        )
+        assert ours.tag_removes == [(7, "Show s1")]  # nothing marked once S1 is back
         kept = plan_seasons(
             findings=findings,
             fresh=raw,

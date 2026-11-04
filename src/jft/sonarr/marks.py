@@ -134,7 +134,9 @@ def plan_seasons(
         has_tag = tag in labels
         if marked_after and not has_tag:
             plan.tag_adds.append((sid, title))
-        elif not marked_after and has_tag:
+        elif not marked_after and has_tag and sid in journal.tagged_by_toolkit:
+            # Only a tag the toolkit added comes off; a series-level tag the owner set by
+            # hand (Marvel's Iron Fist, with every season monitored) is theirs to remove.
             plan.tag_removes.append((sid, title))
     for lst in (plan.unmonitor, plan.monitor, plan.preexisting):
         lst.sort(key=lambda r: (r.title, r.season_number))

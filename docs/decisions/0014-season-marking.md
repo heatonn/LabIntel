@@ -38,7 +38,10 @@ For every series Sonarr reports that is **monitored as a whole** and carries **n
 | unmonitored | insufficient_data, or no finding | nothing; undecided seasons are never touched |
 
 Then the series gets the `deletion` tag if any season is marked after the run, and loses it
-if none is. Other tags (requester tags, `keep`, `dub`) are never touched.
+if none is **and the toolkit was the one that added it**. A series-level `deletion` the
+owner set by hand with every season monitored (Marvel's Iron Fist, The Defenders on the
+first dry run) is theirs to remove. Other tags (requester tags, `keep`, `dub`) are never
+touched.
 
 ## Decisions
 
