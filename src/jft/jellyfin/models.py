@@ -64,18 +64,35 @@ class UserItemData(JellyfinModel):
     is_favorite: bool = False
     playback_position_ticks: int = 0
     last_played_date: str | None = None
+    # Folder items (series, seasons) carry aggregates instead of a single play.
+    played_percentage: float | None = None
+    unplayed_item_count: int | None = None
 
 
 class MovieItem(JellyfinModel):
+    """A library item. Named for movies in V0.1; series, seasons and episodes use the same
+    shape with the extra fields below (`type` says which)."""
+
     id: str
     name: str
+    type: str | None = None  # Movie / Series / Season / Episode
     production_year: int | None = None
     date_created: str | None = None
+    premiere_date: str | None = None
     path: str | None = None
     location_type: str | None = None
     provider_ids: dict[str, str | None] = Field(default_factory=dict)
     media_sources: list[MediaSource] = Field(default_factory=list)
     user_data: UserItemData | None = None
+    # Shows: an episode's season number and number; a season's number; the owning series.
+    index_number: int | None = None
+    parent_index_number: int | None = None
+    series_id: str | None = None
+    season_id: str | None = None
+    child_count: int | None = None
+
+
+LibraryItem = MovieItem
 
 
 class ItemsPage(JellyfinModel):

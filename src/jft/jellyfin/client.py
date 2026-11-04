@@ -19,6 +19,8 @@ DEFAULT_PAGE_SIZE = 200
 DEFAULT_STATE_PAGE_SIZE = 1000
 IDS_PER_REQUEST = 100
 MOVIE_FIELDS = "Path,MediaSources,DateCreated,ProviderIds"
+SERIES_FIELDS = "Path,DateCreated,ProviderIds,ChildCount"
+EPISODE_FIELDS = "PremiereDate,DateCreated"
 
 
 class JellyfinError(Exception):
@@ -92,36 +94,47 @@ class JellyfinClient:
         path = "/Library/VirtualFolders"
         return self._parse(list[VirtualFolder], self._get(path), path)
 
-    def _movie_params(self, user_id: str, library_id: str, *, details: bool) -> dict[str, Any]:
+    def _item_params(
+        self, user_id: str, library_id: str, item_type: str, *, fields: str | None
+    ) -> dict[str, Any]:
         params: dict[str, Any] = {
             "userId": user_id,
             "parentId": library_id,
-            "includeItemTypes": "Movie",
+            "includeItemTypes": item_type,
             "recursive": "true",
             "enableUserData": "true",
             "enableImages": "false",
             "sortBy": "DateCreated,SortName",
             "sortOrder": "Ascending",
         }
-        if details:
-            params["fields"] = MOVIE_FIELDS
+        if fields:
+            params["fields"] = fields
         return params
 
-    def iter_movies(
-        self, user_id: str, library_id: str, *, details: bool = True
+    def _movie_params(self, user_id: str, library_id: str, *, details: bool) -> dict[str, Any]:
+        return self._item_params(
+            user_id, library_id, "Movie", fields=MOVIE_FIELDS if details else None
+        )
+
+    def iter_items(
+        self,
+        user_id: str,
+        library_id: str,
+        item_type: str,
+        *,
+        fields: str | None = None,
+        page_size: int | None = None,
     ) -> Iterator[ItemsPage]:
-        """Yield pages of movies in one library, as seen by one user (always includes UserData).
+        """Yield pages of items of one type in one library, as seen by one user.
 
-        With details=False, only IDs, names and UserData come back. File and stream details
-        are the same for every user, so a scan fetches them once and uses this lighter form
-        for everyone else, with larger pages.
-
+        Always includes UserData. `fields` asks for the heavy extras (paths, media sources);
+        without it only IDs, names, numbers and UserData come back, so larger pages are safe.
         Sorted by creation date so items added mid-scan land at the end rather than shifting
         earlier pages. Callers should still dedupe by item ID and compare against
         total_record_count.
         """
-        params = self._movie_params(user_id, library_id, details=details)
-        limit = self.page_size if details else self.state_page_size
+        params = self._item_params(user_id, library_id, item_type, fields=fields)
+        limit = page_size or (self.page_size if fields else self.state_page_size)
         start = 0
         while True:
             page_params = {**params, "startIndex": start, "limit": limit}
@@ -131,17 +144,31 @@ class JellyfinClient:
             if not page.items or start >= page.total_record_count:
                 return
 
-    def movies_by_id(self, user_id: str, library_id: str, ids: list[str]) -> list[MovieItem]:
-        """Fetch full details for specific movies, as seen by one user."""
+    def iter_movies(
+        self, user_id: str, library_id: str, *, details: bool = True
+    ) -> Iterator[ItemsPage]:
+        """Pages of movies in one library; see iter_items. details=False is the light form."""
+        return self.iter_items(
+            user_id, library_id, "Movie", fields=MOVIE_FIELDS if details else None
+        )
+
+    def items_by_id(
+        self, user_id: str, library_id: str, ids: list[str], item_type: str, fields: str | None
+    ) -> list[MovieItem]:
+        """Fetch specific items with details, as seen by one user, 100 ids per request."""
         found: list[MovieItem] = []
         for i in range(0, len(ids), IDS_PER_REQUEST):
             params = {
-                **self._movie_params(user_id, library_id, details=True),
+                **self._item_params(user_id, library_id, item_type, fields=fields),
                 "ids": ",".join(ids[i : i + IDS_PER_REQUEST]),
             }
             page = self._parse(ItemsPage, self._get("/Items", params), "/Items")
             found.extend(page.items)
         return found
+
+    def movies_by_id(self, user_id: str, library_id: str, ids: list[str]) -> list[MovieItem]:
+        """Fetch full details for specific movies, as seen by one user."""
+        return self.items_by_id(user_id, library_id, ids, "Movie", MOVIE_FIELDS)
 
 
 def collect_movies(pages: Iterator[ItemsPage]) -> tuple[list[MovieItem], int]:

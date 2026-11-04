@@ -19,7 +19,8 @@ from jft.radarr.fetch import fetch_radarr
 from jft.radarr.tags import apply_plan, describe, plan_tags, plan_unmark
 from jft.report import SortKey, listing_lines, sort_findings, summary_lines, to_csv, to_json
 from jft.rules import Category, evaluate_all
-from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
+from jft.scan import CoverageStatus, fetch_snapshot, select_libraries, show_libraries
+from jft.shows import fetch_shows
 from jft.sonarr.client import SonarrClient, SonarrError
 from jft.sonarr.fetch import fetch_sonarr
 
@@ -211,6 +212,7 @@ def scan(
             typer.echo(f"Marked {interrupted} unfinished scan(s) as interrupted.", err=True)
         scan_id = store.start_scan()
 
+    shows = None
     with _client() as client:
         try:
             # Progress goes to stderr so `--json` output stays clean.
@@ -219,12 +221,21 @@ def scan(
                 progress=lambda line: typer.echo(line, err=True),
                 libraries=loaded.libraries,
             )
+            if loaded.libraries != "all" and show_libraries(
+                select_libraries(client.virtual_folders(), loaded.libraries)[0]
+            ):
+                shows = fetch_shows(
+                    client,
+                    progress=lambda line: typer.echo(line, err=True),
+                    libraries=loaded.libraries,
+                )
         except JellyfinError as e:
             if store is not None and scan_id is not None:
                 store.fail_scan(scan_id, str(e))
             typer.echo(f"Scan failed: {e}", err=True)
             raise typer.Exit(1) from e
 
+    shows_line: str | None = None
     if store is not None and scan_id is not None:
         result = store.save_snapshot(snapshot, scan_id)
         typer.echo(
@@ -234,14 +245,33 @@ def scan(
             f"{result.states_written} states written"
             + (f", {result.users_kept} failed user(s) kept old data" if result.users_kept else "")
         )
+        if shows is not None:
+            saved_shows = store.save_shows(shows, scan_id)
+            shows_line = (
+                f"Shows:     {saved_shows.series_new} new series, {saved_shows.series_updated} "
+                f"updated, {saved_shows.episodes_new} new episodes, "
+                f"{saved_shows.episode_states_written} episode states written"
+                + (
+                    f", {saved_shows.series_marked_missing} series marked missing"
+                    if saved_shows.series_marked_missing
+                    else ""
+                )
+            )
+    elif shows is not None:
+        shows_line = (
+            f"Shows:     {len(shows.series)} series, {len(shows.episodes)} episodes, "
+            f"{len(shows.episode_states)} episode states fetched (dry run, not saved)"
+        )
+    if shows is not None and not shows.complete:
+        shows_line = (shows_line or "Shows:") + "  (INCOMPLETE)"
 
     radarr_line: str | None = None
     if radarr_clients:
         try:
             radarr = fetch_radarr(radarr_clients, progress=lambda line: typer.echo(line, err=True))
         finally:
-            for client in radarr_clients:
-                client.close()
+            for rc in radarr_clients:
+                rc.close()
         if store is not None and scan_id is not None:
             saved = store.save_radarr(radarr, scan_id)
             radarr_line = (
@@ -297,6 +327,8 @@ def scan(
     for c in snapshot.coverage:
         if c.status is CoverageStatus.FAILED:
             typer.echo(f"  failed: user {c.user_id} / library {c.library_id}: {c.error}")
+    if shows_line:
+        typer.echo(shows_line)
     if radarr_line:
         typer.echo(radarr_line)
     if sonarr_line:

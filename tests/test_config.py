@@ -35,3 +35,14 @@ def test_settings_read_environment(monkeypatch, tmp_path):
     assert str(settings.url) == "http://jellyfin.test:8096/"
     assert settings.api_key.get_secret_value() == "not-a-real-key"
     assert "not-a-real-key" not in repr(settings)
+
+
+def test_show_policy_keys_have_defaults_and_bounds():
+    policy = Policy.model_validate({"policy_version": 1})
+    assert policy.season_min_episodes_played == 3
+    assert policy.first_season_inactivity_months == 12
+    assert policy.last_season_recent_air_months == 6
+    assert policy.large_season_gib == 50.0
+    assert policy.sonarr_transcoded_tags == ["transcoded", "transcodedgoodqual"]
+    with pytest.raises(ValidationError):
+        Policy.model_validate({"policy_version": 1, "season_min_episodes_played": 0})

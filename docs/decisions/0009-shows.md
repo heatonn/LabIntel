@@ -30,7 +30,11 @@ then activity, first hit wins, flags ride along.
    series in Sonarr protects every season.
 3. **Favorite**: any in-scope user favorited the series.
 4. **In progress**: any in-scope user has a resume position in the season, or has played
-   some but not all of its episodes (`PlayedPercentage` strictly between 0 and 100).
+   some but not all of its episodes, **having played at least `season_min_episodes_played`
+   (3) of them** (or every episode of a shorter season). Fewer than that is sampling: a
+   viewer who watched the pilot and stopped does not protect the season (owner, 3 Nov 2026).
+   The same threshold applies to *recent activity* (rule 7) and *never played* (rule 9): a
+   season counts as played by a user only at three or more episodes.
 5. **Ongoing**: the season is the show's last and has an episode that aired within
    `last_season_recent_air_months`, or has episodes still to air. A show people are keeping
    up with is not a cleanup candidate.

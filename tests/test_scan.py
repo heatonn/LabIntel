@@ -13,7 +13,13 @@ from conftest import (
 )
 from jft.jellyfin.client import JellyfinClient, JellyfinError
 from jft.jellyfin.models import VirtualFolder
-from jft.scan import CoverageStatus, fetch_snapshot, select_libraries
+from jft.scan import (
+    CoverageStatus,
+    fetch_snapshot,
+    movie_libraries,
+    select_libraries,
+    show_libraries,
+)
 
 
 @pytest.fixture
@@ -197,11 +203,19 @@ def test_select_by_name_allows_mixed_libraries():
     assert warnings == []
 
 
-def test_select_by_name_reports_unknown_and_non_movie_libraries():
-    chosen, warnings = select_libraries(FOLDERS, ["Movies", "Shows", "Nope"])
-    assert [f.item_id for f in chosen] == ["lib-movies"]
-    assert any("Shows" in w and "tvshows" in w for w in warnings)
+def test_select_by_name_accepts_shows_and_reports_unknown_and_other_types():
+    music = VirtualFolder(name="Music", item_id="lib-music", collection_type="music")
+    chosen, warnings = select_libraries(FOLDERS + [music], ["Movies", "Shows", "Nope", "Music"])
+    assert [f.item_id for f in chosen] == ["lib-movies", "lib-tv"]
+    assert [f.item_id for f in movie_libraries(chosen)] == ["lib-movies"]
+    assert [f.item_id for f in show_libraries(chosen)] == ["lib-tv"]
+    assert any("Music" in w and "music" in w for w in warnings)
     assert any("Nope" in w and "not found" in w for w in warnings)
+
+
+def test_movie_scan_ignores_selected_show_libraries(library):
+    snap = snapshot(libraries=["Movies", "Shows"])
+    assert [lib.jellyfin_id for lib in snap.libraries] == ["lib-movies"]
 
 
 def test_policy_library_selection_limits_the_scan(library):

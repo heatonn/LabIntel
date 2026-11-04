@@ -3,6 +3,8 @@ inactivity_months: 6
 libraries:                 # library names to scan; "all" = every movies-type library
   - Movies
   - Ornelas' Oddities      # mixed-content; only its Movie items are scanned
+  - Shows                  # tvshows libraries go through the shows scan (V0.2)
+  - Anime
 user_scope: all            # or a list of Jellyfin user IDs; excluded users appear on the report
 uhd_inactivity_months: 3   # 4K files get half the window: they cost far more space
 uhd_min_height: 2160
@@ -11,6 +13,16 @@ popular_min_popularity: 50 # TMDB popularity score, as Radarr reports it; null d
 radarr_keep_tag: keep      # a Radarr tag that protects a movie like a keep rule
 radarr_deletion_tag: deletion
 radarr_transcode_tag: transcode
+
+# Shows (V0.2). Findings are per season.
+season_min_episodes_played: 3     # fewer played episodes than this is sampling, not viewing
+first_season_inactivity_months: 12 # first seasons are kept longer than inner ones
+last_season_recent_air_months: 6   # a last season that aired this recently is protected
+large_season_gib: 50               # flag seasons this big as transcode candidates
+sonarr_keep_tag: keep              # series tags already in use in Sonarr
+sonarr_deletion_tag: deletion
+sonarr_need_transcode_tag: needtranscode
+sonarr_transcoded_tags: [transcoded, transcodedgoodqual]
 protect_favorites: true
 protect_in_progress: true
 max_evidence_age_hours: 48

@@ -17,6 +17,7 @@ from jft.jellyfin.models import MediaSource, MovieItem, User, VirtualFolder
 from jft.timeutil import parse_jellyfin_time
 
 MOVIE_COLLECTION = "movies"
+SHOWS_COLLECTION = "tvshows"
 
 
 class CoverageStatus(StrEnum):
@@ -158,7 +159,8 @@ def select_libraries(
 
     "all" means every library of type "movies"; mixed-content libraries (no type) are
     skipped with a warning because they may hold movies. A list of names selects exactly
-    those, and allows mixed-content ones; a TV or music library is never scanned.
+    those: movies, mixed-content (Movie items only) and, since V0.2, `tvshows` libraries,
+    which the shows scan handles. Music and other types are never scanned.
     """
     warnings: list[str] = []
     if selection == "all":
@@ -176,13 +178,21 @@ def select_libraries(
         folder = by_name.get(name)
         if folder is None:
             warnings.append(f"Library {name!r} in policy.libraries was not found on the server")
-        elif folder.collection_type not in (MOVIE_COLLECTION, None):
+        elif folder.collection_type not in (MOVIE_COLLECTION, SHOWS_COLLECTION, None):
             warnings.append(
                 f"Library {name!r} is a {folder.collection_type} library and was not scanned"
             )
         else:
             chosen.append(folder)
     return chosen, warnings
+
+
+def movie_libraries(selected: list[VirtualFolder]) -> list[VirtualFolder]:
+    return [f for f in selected if f.collection_type != SHOWS_COLLECTION]
+
+
+def show_libraries(selected: list[VirtualFolder]) -> list[VirtualFolder]:
+    return [f for f in selected if f.collection_type == SHOWS_COLLECTION]
 
 
 def fetch_snapshot(
@@ -205,7 +215,8 @@ def fetch_snapshot(
     info = client.system_info()
     users = client.users()
     folders = client.virtual_folders()
-    selected, warnings = select_libraries(folders, libraries)
+    selected_all, warnings = select_libraries(folders, libraries)
+    selected = movie_libraries(selected_all)  # tvshows libraries belong to the shows scan
 
     movies: dict[str, MovieRecord] = {}
     states: list[UserItemStateRecord] = []

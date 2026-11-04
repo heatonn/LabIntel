@@ -87,7 +87,12 @@ class FakeJellyfin:
         key = (params["userId"], params["parentId"])
         if key in self.item_failures:
             return httpx.Response(self.item_failures[key])
-        items = self.items.get(key, [])
+        wanted_type = params.get("includeItemTypes")
+        items = [
+            i
+            for i in self.items.get(key, [])
+            if not wanted_type or i.get("Type", "Movie") == wanted_type
+        ]
         if "ids" in params:
             wanted = set(params["ids"].split(","))
             found = [i for i in items if i["Id"] in wanted]
@@ -319,6 +324,86 @@ def jellyfin_env(monkeypatch, tmp_path):
     monkeypatch.setenv("JELLYFIN_URL", BASE_URL)
     monkeypatch.setenv("JELLYFIN_API_KEY", API_KEY)
     (tmp_path / "policy.yaml").write_text("policy_version: 1\n", encoding="utf-8")
+
+
+def _user_data(item_id: str, **overrides) -> dict:
+    return {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 0,
+        "IsFavorite": False,
+        "Played": False,
+        "Key": item_id,
+        "ItemId": item_id,
+        **overrides,
+    }
+
+
+def series_item(series_id: str, n: int, **user_data) -> dict:
+    """A Jellyfin Series item. Provider IDs line up with sonarr_series(_, n)."""
+    return {
+        "Id": series_id,
+        "Name": f"Show s{n}",
+        "Type": "Series",
+        "ProductionYear": 2015,
+        "DateCreated": "2025-04-20T10:00:00.0000000Z",
+        "Path": f"/media/tv/Show s{n}",
+        "ProviderIds": {"Tvdb": str(300000 + n), "Imdb": f"tt{300000 + n:07d}"},
+        "ChildCount": 2,
+        "UserData": _user_data(series_id, PlayedPercentage=0.0, UnplayedItemCount=20, **user_data),
+    }
+
+
+def season_item(season_id: str, series_id: str, number: int) -> dict:
+    return {
+        "Id": season_id,
+        "Name": f"Season {number}",
+        "Type": "Season",
+        "IndexNumber": number,
+        "SeriesId": series_id,
+        "UserData": _user_data(season_id, PlayedPercentage=0.0, UnplayedItemCount=10),
+    }
+
+
+def episode_item(
+    episode_id: str, series_id: str, season_id: str, season: int, number: int, **user_data
+) -> dict:
+    return {
+        "Id": episode_id,
+        "Name": f"Episode {number}",
+        "Type": "Episode",
+        "IndexNumber": number,
+        "ParentIndexNumber": season,
+        "SeriesId": series_id,
+        "SeasonId": season_id,
+        "PremiereDate": f"20{14 + season}-10-{number:02d}T00:00:00.0000000Z",
+        "DateCreated": "2025-04-21T03:00:00.0000000Z",
+        "UserData": _user_data(episode_id, **user_data),
+    }
+
+
+def seed_show(
+    fake: "FakeJellyfin",
+    user_ids=("u-admin", "u-family"),
+    lib="lib-tv",
+    n=1,
+    seasons=(1, 2),
+    episodes=3,
+) -> dict[str, list[dict]]:
+    """Put one show with `seasons` x `episodes` into the TV library for the given users.
+    Returns the episode dicts keyed by episode id so tests can tweak UserData."""
+    sid = f"s{n}"
+    items: list[dict] = [series_item(sid, n)]
+    eps: dict[str, list[dict]] = {}
+    for season in seasons:
+        season_id = f"{sid}-s{season}"
+        items.append(season_item(season_id, sid, season))
+        for e in range(1, episodes + 1):
+            ep = episode_item(f"{sid}-s{season}e{e}", sid, season_id, season, e)
+            items.append(ep)
+            eps.setdefault(season_id, []).append(ep)
+    for uid in user_ids:
+        fake.items.setdefault((uid, lib), []).extend(copy.deepcopy(items))
+    return eps
 
 
 ADMIN_MOVIES = ("u-admin", "lib-movies")

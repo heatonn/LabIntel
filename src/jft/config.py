@@ -80,6 +80,20 @@ class Policy(BaseModel):
     # 4K files (2160p or taller) cost far more space, so they get a shorter window.
     uhd_inactivity_months: int = Field(default=3, ge=1)
     uhd_min_height: int = Field(default=2160, ge=1)
+    # Shows (V0.2). A user's engagement with a season counts only once they have played this
+    # many of its episodes (or all of a shorter season): watching the pilot and leaving is
+    # sampling, not viewing. First seasons keep longer; a last season is protected while it
+    # aired recently or is still airing.
+    season_min_episodes_played: int = Field(default=3, ge=1)
+    first_season_inactivity_months: int = Field(default=12, ge=1)
+    last_season_recent_air_months: int = Field(default=6, ge=1)
+    large_season_gib: float | None = Field(default=50.0, ge=0)
+    sonarr_keep_tag: str = "keep"
+    sonarr_deletion_tag: str = "deletion"
+    sonarr_need_transcode_tag: str = "needtranscode"
+    sonarr_transcoded_tags: list[str] = Field(
+        default_factory=lambda: ["transcoded", "transcodedgoodqual"]
+    )
     protect_favorites: bool = True
     protect_in_progress: bool = True
     # Popular online = likely to be watched later, so keep it (decision 0006). Either

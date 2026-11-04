@@ -15,12 +15,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine, func, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from jft import __version__
 from jft.db.migrate import upgrade
 from jft.db.schema import (
     Base,
+    Episode,
     Exclusion,
     ExclusionKind,
     Library,
@@ -32,15 +34,22 @@ from jft.db.schema import (
     RadarrTagAction,
     ScanRun,
     ScanStatus,
+    Season,
+    Series,
+    SeriesLibrary,
     Server,
+    ShowsRun,
     SonarrRun,
     SonarrSeason,
     SonarrSeries,
     User,
+    UserEpisodeState,
     UserItemState,
+    UserSeriesState,
 )
 from jft.radarr.fetch import RadarrSnapshot
 from jft.scan import CoverageStatus, Snapshot
+from jft.shows import ShowsSnapshot
 from jft.sonarr.fetch import SonarrSnapshot
 
 
@@ -48,6 +57,16 @@ def _basename(path: str) -> str:
     """Case-folded final path component, whatever the separator (Radarr and Jellyfin may
     see the same share through different mounts, so only the file name is comparable)."""
     return path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+
+
+@dataclass
+class ShowsSaveResult:
+    series_new: int = 0
+    series_updated: int = 0
+    series_marked_missing: int = 0
+    episodes_new: int = 0
+    episode_states_written: int = 0
+    matched_sonarr: int = 0
 
 
 @dataclass
@@ -466,6 +485,260 @@ class Store:
             return RadarrSaveResult(
                 movies_written=written, matched=matched, unmatched=written - matched
             )
+
+    # -- Shows (Jellyfin series / seasons / episodes) --------------------------------------
+
+    def save_shows(self, snapshot: ShowsSnapshot, scan_id: int) -> ShowsSaveResult:
+        """Save a TV snapshot under the same evidence rules as save_snapshot.
+
+        Episode states are written with a bulk upsert (hundreds of thousands of rows); users
+        whose request failed produced no states and so keep their old rows. After saving,
+        Sonarr series are matched to Jellyfin series by TVDB id, then IMDb, then folder name.
+        """
+        with self.session() as s:
+            if s.get(ScanRun, scan_id) is None:
+                raise ValueError(f"scan {scan_id} does not exist; call start_scan first")
+            now = snapshot.fetched_at
+            result = ShowsSaveResult()
+            users_by_jid = {u.jellyfin_id: u for u in s.scalars(select(User)).all()}
+            libs_by_jid = {lib.jellyfin_id: lib for lib in s.scalars(select(Library)).all()}
+            for rec in snapshot.libraries:
+                if rec.jellyfin_id not in libs_by_jid:
+                    lib = Library(jellyfin_id=rec.jellyfin_id, name=rec.name)
+                    s.add(lib)
+                    libs_by_jid[rec.jellyfin_id] = lib
+                libs_by_jid[rec.jellyfin_id].name = rec.name
+                libs_by_jid[rec.jellyfin_id].last_seen_scan_id = scan_id
+            s.flush()
+            observed = {c.library_id for c in snapshot.coverage if c.status is CoverageStatus.OK}
+
+            # Series
+            existing = {x.jellyfin_id: x for x in s.scalars(select(Series)).all()}
+            present: set[str] = set()
+            for rec in snapshot.series:
+                present.add(rec.jellyfin_id)
+                row = existing.get(rec.jellyfin_id)
+                if row is None:
+                    row = Series(jellyfin_id=rec.jellyfin_id, title=rec.title, first_seen_at=now)
+                    s.add(row)
+                    existing[rec.jellyfin_id] = row
+                    result.series_new += 1
+                else:
+                    result.series_updated += 1
+                row.title = rec.title
+                row.year = rec.year
+                row.provider_ids = dict(rec.provider_ids)
+                row.path = rec.path
+                row.date_created = rec.date_created
+                row.date_created_raw = rec.date_created_raw
+                row.last_seen_scan_id = scan_id
+                row.missing_since = None
+            s.flush()
+            # Library links: same rules as movies (observed libraries; absent series keep links)
+            observed_db = {libs_by_jid[j].id for j in observed if j in libs_by_jid}
+            if observed_db:
+                current = {
+                    (sl.series_id, sl.library_id)
+                    for sl in s.scalars(
+                        select(SeriesLibrary).where(SeriesLibrary.library_id.in_(observed_db))
+                    ).all()
+                }
+                wanted = {
+                    (existing[r.jellyfin_id].id, libs_by_jid[lib].id)
+                    for r in snapshot.series
+                    for lib in r.library_ids
+                    if lib in observed and lib in libs_by_jid
+                }
+                for sid, lid in wanted - current:
+                    s.add(SeriesLibrary(series_id=sid, library_id=lid))
+                present_db = {existing[j].id for j in present}
+                for sid, lid in current - wanted:
+                    if sid in present_db:
+                        link = s.get(SeriesLibrary, (sid, lid))
+                        if link is not None:
+                            s.delete(link)
+                s.flush()
+            if snapshot.complete and observed_db:
+                for row in s.scalars(select(Series).where(Series.missing_since.is_(None))).all():
+                    if row.jellyfin_id in present:
+                        continue
+                    links = {
+                        sl.library_id
+                        for sl in s.scalars(
+                            select(SeriesLibrary).where(SeriesLibrary.series_id == row.id)
+                        ).all()
+                    }
+                    if links and links <= observed_db:
+                        row.missing_since = now
+                        result.series_marked_missing += 1
+
+            # Seasons and episodes (ids come from the details pass; absent ones marked missing)
+            seasons_by_jid = {x.jellyfin_id: x for x in s.scalars(select(Season)).all()}
+            for rec in snapshot.seasons:
+                series_row = existing.get(rec.series_jellyfin_id)
+                if series_row is None:
+                    continue
+                row = seasons_by_jid.get(rec.jellyfin_id)
+                if row is None:
+                    row = Season(
+                        jellyfin_id=rec.jellyfin_id, series_id=series_row.id, name=rec.name
+                    )
+                    s.add(row)
+                    seasons_by_jid[rec.jellyfin_id] = row
+                row.series_id = series_row.id
+                row.season_number = rec.season_number
+                row.name = rec.name
+                row.last_seen_scan_id = scan_id
+                row.missing_since = None
+            s.flush()
+            episodes_by_jid = {x.jellyfin_id: x for x in s.scalars(select(Episode)).all()}
+            for rec in snapshot.episodes:
+                series_row = existing.get(rec.series_jellyfin_id)
+                if series_row is None:
+                    continue
+                row = episodes_by_jid.get(rec.jellyfin_id)
+                if row is None:
+                    row = Episode(
+                        jellyfin_id=rec.jellyfin_id,
+                        series_id=series_row.id,
+                        name=rec.name,
+                        first_seen_at=now,
+                    )
+                    s.add(row)
+                    episodes_by_jid[rec.jellyfin_id] = row
+                    result.episodes_new += 1
+                season_row = seasons_by_jid.get(rec.season_jellyfin_id or "")
+                row.series_id = series_row.id
+                row.season_id = season_row.id if season_row else None
+                row.season_number = rec.season_number
+                row.episode_number = rec.episode_number
+                row.name = rec.name
+                row.premiere_date = rec.premiere_date
+                row.date_created = rec.date_created
+                row.last_seen_scan_id = scan_id
+                row.missing_since = None
+            s.flush()
+            if snapshot.complete and observed_db:
+                present_eps = {e.jellyfin_id for e in snapshot.episodes}
+                # An absent episode is missing if its series is still here (it was removed
+                # from the series) or its series was itself just marked missing.
+                judged_series = {existing[j].id for j in present} | {
+                    row.id for row in existing.values() if row.missing_since is not None
+                }
+                for row in s.scalars(select(Episode).where(Episode.missing_since.is_(None))).all():
+                    if row.jellyfin_id not in present_eps and row.series_id in judged_series:
+                        row.missing_since = now
+
+            # Series states (small): ORM upsert
+            series_states = {
+                (st.series_id, st.user_id): st for st in s.scalars(select(UserSeriesState)).all()
+            }
+            for rec in snapshot.series_states:
+                series_row = existing.get(rec.series_jellyfin_id)
+                user = users_by_jid.get(rec.user_id)
+                if series_row is None or user is None:
+                    continue
+                key = (series_row.id, user.id)
+                row = series_states.get(key)
+                if row is None:
+                    row = UserSeriesState(series_id=series_row.id, user_id=user.id)
+                    s.add(row)
+                    series_states[key] = row
+                row.is_favorite = rec.is_favorite
+                row.played_percentage = rec.played_percentage
+                row.unplayed_item_count = rec.unplayed_item_count
+                row.observed_at = now
+                row.scan_id = scan_id
+            s.flush()
+
+            # Episode states (large): Core bulk upsert in chunks
+            rows = []
+            for rec in snapshot.episode_states:
+                ep = episodes_by_jid.get(rec.episode_jellyfin_id)
+                user = users_by_jid.get(rec.user_id)
+                if ep is None or user is None:
+                    continue
+                rows.append(
+                    {
+                        "episode_id": ep.id,
+                        "user_id": user.id,
+                        "played": rec.played,
+                        "play_count": rec.play_count,
+                        "resume_ticks": rec.resume_ticks,
+                        "last_played_at": rec.last_played_at,
+                        "last_played_raw": rec.last_played_raw,
+                        "observed_at": now,
+                        "scan_id": scan_id,
+                    }
+                )
+            table = UserEpisodeState.__table__
+            for i in range(0, len(rows), 5000):
+                chunk = rows[i : i + 5000]
+                stmt = sqlite_insert(table).values(chunk)
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["episode_id", "user_id"],
+                    set_={
+                        c: getattr(stmt.excluded, c)
+                        for c in (
+                            "played",
+                            "play_count",
+                            "resume_ticks",
+                            "last_played_at",
+                            "last_played_raw",
+                            "observed_at",
+                            "scan_id",
+                        )
+                    },
+                )
+                s.execute(stmt)
+            result.episode_states_written = len(rows)
+
+            result.matched_sonarr = self._match_sonarr(s, existing)
+            s.add(
+                ShowsRun(
+                    scan_id=scan_id,
+                    status="complete" if snapshot.complete else "partial",
+                    fetched_at=now,
+                    coverage=[c.model_dump(mode="json") for c in snapshot.coverage],
+                    warnings=list(snapshot.warnings),
+                    series_count=len(snapshot.series),
+                    episode_count=len(snapshot.episodes),
+                    state_count=len(rows),
+                )
+            )
+            s.commit()
+            return result
+
+    @staticmethod
+    def _match_sonarr(s: Session, series_by_jid: dict[str, Series]) -> int:
+        """Link every Sonarr series to a Jellyfin series by TVDB id, then IMDb, then folder."""
+        by_tvdb: dict[str, Series] = {}
+        by_imdb: dict[str, Series] = {}
+        by_folder: dict[str, Series] = {}
+        for row in series_by_jid.values():
+            ids = row.provider_ids or {}
+            if ids.get("Tvdb"):
+                by_tvdb.setdefault(str(ids["Tvdb"]), row)
+            if ids.get("Imdb"):
+                by_imdb.setdefault(str(ids["Imdb"]), row)
+            if row.path:
+                by_folder.setdefault(_basename(row.path), row)
+        matched = 0
+        for sonarr in s.scalars(select(SonarrSeries)).all():
+            match = by_tvdb.get(str(sonarr.tvdb_id)) if sonarr.tvdb_id else None
+            how = "tvdb" if match else None
+            if match is None and sonarr.imdb_id:
+                match = by_imdb.get(sonarr.imdb_id)
+                how = "imdb" if match else None
+            if match is None and sonarr.path:
+                match = by_folder.get(_basename(sonarr.path))
+                how = "folder" if match else None
+            sonarr.series_id = match.id if match else None
+            sonarr.matched_by = how
+            if match:
+                matched += 1
+        s.flush()
+        return matched
 
     # -- Sonarr --------------------------------------------------------------------------
 

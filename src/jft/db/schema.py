@@ -243,13 +243,123 @@ class RadarrRun(Base):
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
+class Series(Base):
+    """A Jellyfin series (revision 0005). Seasons and episodes hang off it."""
+
+    __tablename__ = "series"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_id: Mapped[str] = mapped_column(String, unique=True)
+    title: Mapped[str] = mapped_column(String)
+    year: Mapped[int | None] = mapped_column(Integer)
+    provider_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+    path: Mapped[str | None] = mapped_column(String)
+    date_created: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    date_created_raw: Mapped[str | None] = mapped_column(String)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+
+    seasons: Mapped[list["Season"]] = relationship(back_populates="series")
+
+
+class SeriesLibrary(Base):
+    __tablename__ = "series_libraries"
+
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), primary_key=True)
+    library_id: Mapped[int] = mapped_column(ForeignKey("libraries.id"), primary_key=True)
+
+
+class Season(Base):
+    __tablename__ = "seasons"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_id: Mapped[str] = mapped_column(String, unique=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), index=True)
+    season_number: Mapped[int | None] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    series: Mapped[Series] = relationship(back_populates="seasons")
+
+
+class Episode(Base):
+    __tablename__ = "episodes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jellyfin_id: Mapped[str] = mapped_column(String, unique=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), index=True)
+    season_id: Mapped[int | None] = mapped_column(ForeignKey("seasons.id"), index=True)
+    season_number: Mapped[int | None] = mapped_column(Integer, index=True)
+    episode_number: Mapped[int | None] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String)
+    premiere_date: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    date_created: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class UserSeriesState(Base):
+    """A user's aggregate state for a series: favorite, played percentage."""
+
+    __tablename__ = "user_series_states"
+    __table_args__ = (UniqueConstraint("series_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    is_favorite: Mapped[bool] = mapped_column(Boolean)
+    played_percentage: Mapped[float | None] = mapped_column(Float)
+    unplayed_item_count: Mapped[int | None] = mapped_column(Integer)
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"))
+
+
+class UserEpisodeState(Base):
+    """A user's watch state for one episode. Hundreds of thousands of rows; written in bulk."""
+
+    __tablename__ = "user_episode_states"
+    __table_args__ = (UniqueConstraint("episode_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    episode_id: Mapped[int] = mapped_column(ForeignKey("episodes.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    played: Mapped[bool] = mapped_column(Boolean)
+    play_count: Mapped[int] = mapped_column(Integer)
+    resume_ticks: Mapped[int] = mapped_column(Integer)
+    last_played_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    last_played_raw: Mapped[str | None] = mapped_column(String)
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"))
+
+
+class ShowsRun(Base):
+    """Per scan: the TV-library coverage, kept apart from the movie coverage in scan_runs."""
+
+    __tablename__ = "shows_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"), unique=True)
+    status: Mapped[str] = mapped_column(String)
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    coverage: Mapped[list] = mapped_column(JSON, default=list)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    series_count: Mapped[int] = mapped_column(Integer, default=0)
+    episode_count: Mapped[int] = mapped_column(Integer, default=0)
+    state_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class SonarrSeries(Base):
-    """One Sonarr series (revision 0004). Linked to a Jellyfin series in V0.2 M2."""
+    """One Sonarr series (revision 0004). Linked to a Jellyfin series from revision 0005."""
 
     __tablename__ = "sonarr_series"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     sonarr_id: Mapped[int] = mapped_column(Integer, unique=True)
+    series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id"), index=True)
+    matched_by: Mapped[str | None] = mapped_column(String)  # tvdb / imdb / folder
     title: Mapped[str] = mapped_column(String)
     year: Mapped[int | None] = mapped_column(Integer)
     tvdb_id: Mapped[int | None] = mapped_column(Integer, index=True)

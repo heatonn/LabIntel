@@ -22,7 +22,7 @@
       "IsAdministrator": false,
       "IsDisabled": false,
       "EnableAllFolders": false,
-      "EnabledFolders": ["lib-movies"]
+      "EnabledFolders": ["lib-movies", "lib-tv"]
     }
   },
   {
