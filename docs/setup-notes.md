@@ -74,9 +74,10 @@ Facts about the real environment. Fill these in during Milestone 0 and 1; don't 
 - **Existing disposition tags on series:** `deletion` 14, `transcoded` 4,
   `transcodedgoodqual` 1, `needtranscode` 1, `keep` 2, `dub` 2. The owner unmonitors
   transcoded seasons so Sonarr does not re-download them. Of the 98 unmonitored seasons with
-  files, 27 are on `transcoded*` series and 71 (One Piece S01-S22, The Rookie S08, ...) are
-  on series with no disposition tag; the owner says those are transcoded too. Supernatural,
-  It's Always Sunny and Top Gear are unmonitored at the series level with `transcoded`.
+  files, 27 are on `transcoded*` series (transcoded; stay unmonitored forever) and 71 (One
+  Piece S01-S22, The Rookie S08, ...) are on series with no disposition tag: those are the
+  owner's hand-marked **deletion candidates**, re-monitorable if watched. Supernatural, It's
+  Always Sunny and Top Gear are unmonitored at the series level with `transcoded`.
   The toolkit adopts these labels (decision 0009).
 - Largest seasons: One Piece S21 (275 GiB), Gurren Lagann S01 (174), Moriarty the Patriot
   S01 (170), Black Clover S01 (116), FMA: Brotherhood S01 (113). Anime first seasons dominate,

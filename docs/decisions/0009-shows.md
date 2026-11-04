@@ -92,28 +92,30 @@ re-downloading a season that was transcoded by hand. So:
   counts as done). The toolkit uses these labels, not invented ones; they are policy keys
   (`sonarr_deletion_tag: deletion`, `sonarr_need_transcode_tag: needtranscode`,
   `sonarr_transcoded_tags: [transcoded, transcodedgoodqual]`, `sonarr_keep_tag: keep`).
-- **Pre-existing unmonitored seasons are classified by their series tags, not re-monitored.**
-  98 seasons with files were already unmonitored: 27 on series tagged `transcoded*`, 71 on
-  series with no disposition tag at all (One Piece S01–S22, The Rookie S08, ...). The owner's
-  stated reason for the untagged ones is also "transcoded", so the first `jft mark` run
-  for shows lists them and offers, with one approval, to tag their series `transcoded` so
-  Sonarr and the toolkit agree. Until tagged they are reported as `unmonitored_untagged`.
-- **Series-level unmonitoring** (Supernatural, It's Always Sunny, Top Gear, all tagged
-  `transcoded`) is treated the same way: the owner's decision, left alone.
-- **Re-monitoring applies only to deletion.** A transcoded or need-transcode season must
-  stay unmonitored or Sonarr re-downloads the original. Only a season the toolkit itself
-  unmonitored *for deletion* is re-monitored when it is watched again.
+- **Pre-existing unmonitored seasons are classified by their series tags (owner's
+  correction, 3 Nov 2026).** Of the 98 seasons with files already unmonitored, the 27 on
+  series tagged `transcoded*` **are transcoded** and stay exactly as they are, forever
+  unmonitored. The 71 on series with no `transcoded*` tag (One Piece S01–S22, The Rookie S08,
+  ...) are **deletion candidates the owner marked by hand** by unmonitoring them. The
+  toolkit treats them as deletion-marked: the first `jft mark` run tags their series
+  `deletion` so Sonarr and the toolkit agree (one approval), they are journalled as
+  pre-existing, and they follow the deletion rules from then on.
+- **Series-level unmonitoring** with a `transcoded*` tag (Supernatural, It's Always Sunny,
+  Top Gear) is transcoded too: left alone.
+- **Re-monitoring applies only to deletion-marked seasons, including the owner's 71.** If any
+  in-scope user starts watching a deletion-marked season, the next run re-monitors it. A
+  `transcoded*` or `needtranscode` season is never re-monitored by the toolkit, because
+  Sonarr would re-download the original.
 - The `transcoded` tag is set by whatever did the transcoding: the owner today, the
   Compression Lab's full-film path (V0.3+) later. V0.2 never sets `transcoded`, only
   `deletion` and, for large protected seasons, `needtranscode` (with approval).
 
 **Reconciliation is two-way (owner, 3 Nov 2026).** If a season the toolkit unmonitored is
 watched again (any in-scope user starts it, so the rules no longer make it a candidate), the
-next `jft mark` run **re-monitors it** in Sonarr, journalled like the unmonitor was. Only
-seasons the toolkit itself unmonitored are ever re-monitored; the 98 seasons the owner had
-unmonitored before the toolkit existed are left exactly as they are. Removing the
-`season-deletion` tag from a series follows the same rule: it is removed when no season of
-the series is marked any more.
+next `jft mark` run **re-monitors it** in Sonarr, journalled like the unmonitor was. This
+covers the toolkit's own unmonitors and the owner's hand-marked deletion candidates alike;
+transcoded seasons are never re-monitored (above). The `deletion` tag comes off a series
+when no season of it is marked any more.
 
 **Transcoding is the other disposition for shows, and sizes drive it (owner, 3 Nov 2026).**
 Popular, very large shows (One Piece: several seasons over 100 GiB each, watched by many
