@@ -259,25 +259,44 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             f"Protected by the {policy.sonarr_keep_tag!r} tag on the series in Sonarr.",
         )
 
-    # 4. Favourite (the series; Jellyfin has no season favourite).
+    # 4. Favourite (the series; Jellyfin has no season favourite). A fan protects the seasons
+    # they have watched or are partway through, and the one they would start next; not the
+    # whole run (decision 0015: 726 GiB of favourite-protected seasons nobody had opened).
     if policy.protect_favorites:
         fans = [st for st in facts.states if st.is_favorite]
-        if fans:
+        keeping = [
+            st
+            for st in fans
+            if engaged(st, threshold) or st.episodes_in_progress or st.is_next_for_user
+        ]
+        if keeping:
             return finding(
                 Category.PROTECTED,
                 ["favorite"],
-                f"Protected: the series is favorited by {len(fans)} user(s).",
+                f"Protected: favorited by {len(keeping)} user(s) who watched it or are up to it.",
             )
+        if fans:
+            flags.append("favorited")  # a fan exists but has not reached this season
 
-    # 5. In progress: a resume position in the season, or an engaged user partway through.
+    # 5. In progress: a resume position in the season whose last play is inside the window
+    # (or undated), or an engaged user partway through (decision 0015 for the staleness).
     if policy.protect_in_progress:
-        resuming = [st for st in facts.states if st.episodes_in_progress]
+        resuming = [
+            st
+            for st in facts.states
+            if st.episodes_in_progress
+            and (st.last_played_at is None or st.last_played_at >= cutoff)
+        ]
         if resuming:
             return finding(
                 Category.PROTECTED,
                 ["in_progress"],
                 f"Protected: {len(resuming)} user(s) have a resume position in this season.",
             )
+        if any(st.episodes_in_progress for st in facts.states):
+            flags.append("stale_resume")
+        # An engaged user partway through keeps the season whatever the date: "someone
+        # slowly working through a show keeps the season they are on" (owner, 0009).
         partway = [st for st in engaged_users if st.episodes_played < facts.episode_count]
         if partway:
             st = partway[0]
@@ -304,13 +323,14 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             Category.PROTECTED, ["popular"], f"Protected: popular series ({ss.votes:,} votes)."
         )
 
-    # 8. Recently added.
-    if added is not None and added >= cutoff:
+    # 8. Recently added: the grace period for additions nobody has watched (decision 0015).
+    grace = now - relativedelta(months=policy.unwatched_grace_months)
+    if added is not None and added >= grace:
         return finding(
             Category.PROTECTED,
             ["recently_added"],
-            f"Protected: added {_fmt(added)} ({added_source}), inside the {window}-month "
-            f"{tier.value}-season window.",
+            f"Protected: added {_fmt(added)} ({added_source}), inside the "
+            f"{policy.unwatched_grace_months}-month grace period.",
         )
 
     # 9. Recent activity by an engaged user.

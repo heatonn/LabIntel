@@ -45,6 +45,9 @@ class SeasonUserStateFact(BaseModel):
     last_played_at: datetime | None  # latest across the season's episodes
     undated_plays: int  # played episodes with no LastPlayedDate (a doubt, as for movies)
     is_favorite: bool  # the series is favourited (Jellyfin has no season favourite)
+    # This is the season the user would start next: the lowest one after the highest season
+    # they have watched (at the engagement threshold), or the first season if none.
+    is_next_for_user: bool = False
 
 
 class SonarrSeriesFact(BaseModel):
@@ -178,6 +181,29 @@ def load_season_facts(
             if st.last_played_at and (agg["last"] is None or st.last_played_at > agg["last"]):
                 agg["last"] = st.last_played_at
 
+        # Where each user is up to in each series: the highest season they have watched at
+        # the engagement threshold (the policy number, or every episode of a shorter season).
+        season_numbers: dict[int, list[int]] = defaultdict(list)  # series db id -> numbers
+        for sid, num in seasons:
+            if num is not None and num > 0:
+                season_numbers[sid].append(num)
+        highest_watched: dict[tuple[int, int], int] = {}  # (series db id, user db id) -> number
+        for (sid, num), rows in per_user.items():
+            if num is None or num <= 0:
+                continue
+            total = len(episodes.get((sid, num), []))
+            need = max(1, min(policy.season_min_episodes_played, total)) if total else 1
+            for udb, agg in rows.items():
+                if agg["played"] >= need:
+                    key = (sid, udb)
+                    highest_watched[key] = max(highest_watched.get(key, 0), num)
+
+        def next_for(sid: int, udb: int) -> int | None:
+            above = [
+                n for n in season_numbers.get(sid, []) if n > highest_watched.get((sid, udb), 0)
+            ]
+            return min(above) if above else None
+
         # Sonarr side, keyed the same way through the series match.
         sonarr_by_series: dict[int, SonarrSeries] = {}
         for ss in s.scalars(
@@ -243,6 +269,7 @@ def load_season_facts(
                         last_played_at=agg["last"],
                         undated_plays=agg["undated"],
                         is_favorite=udb in fans,
+                        is_next_for_user=num is not None and next_for(sid, udb) == num,
                     )
                 )
             states.sort(key=lambda st: st.user_id)

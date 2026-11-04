@@ -114,6 +114,7 @@ def to_json(
         "policy_version": policy.policy_version,
         "inactivity_months": policy.inactivity_months,
         "uhd_inactivity_months": policy.uhd_inactivity_months,
+        "unwatched_grace_months": policy.unwatched_grace_months,
         "users_in_scope": len(ctx.in_scope_users),
         "users_excluded_by_policy": len(ctx.excluded_users),
         "size_note": (

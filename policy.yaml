@@ -1,5 +1,6 @@
 policy_version: 1
 inactivity_months: 4       # was 6; owner tightened it 4 Nov 2026 (decision 0013)
+unwatched_grace_months: 3  # an addition nobody has watched is protected only this long (decision 0015)
 libraries:                 # library names to scan; "all" = every movies-type library
   - Movies
   - Ornelas' Oddities      # mixed-content; only its Movie items are scanned

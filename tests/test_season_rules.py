@@ -184,9 +184,19 @@ def test_latest_activity_comes_from_engaged_users_only():
 # -- protections -------------------------------------------------------------------------------
 
 
-def test_resume_position_protects():
+def test_resume_position_protects_while_fresh_or_undated():
     f = run(facts(states=[state("u3", episodes_in_progress=1)]))
     assert f.category is Category.PROTECTED and f.reasons == ["in_progress"]
+    fresh = state("u3", episodes_in_progress=1, last_played_at=NOW - timedelta(days=10))
+    assert run(facts(states=[fresh])).reasons == ["in_progress"]
+    stale = state("u3", episodes_in_progress=1, last_played_at=NOW - relativedelta(months=9))
+    f = run(facts(states=[stale]))
+    assert f.category is Category.NEVER_PLAYED and "stale_resume" in f.flags
+
+
+def test_partway_engaged_user_keeps_the_season_whatever_the_date():
+    f = run(facts(states=[watched("u1", LONG_AGO, episodes=5)]))
+    assert f.reasons == ["in_progress"]
 
 
 def test_engaged_user_partway_through_protects_but_a_sampler_does_not():
@@ -202,10 +212,21 @@ def test_finished_season_is_not_in_progress():
     assert f.category is Category.REVIEW_CLEANUP
 
 
-def test_favorite_series_protects_every_season():
-    f = run(facts(states=[state("u2", is_favorite=True)]))
-    assert f.category is Category.PROTECTED and f.reasons == ["favorite"]
-    assert run(facts(states=[state("u2", is_favorite=True)]), policy(protect_favorites=False))
+def test_favorite_protects_watched_seasons_and_the_next_one_only():
+    fan_watched = run(facts(states=[watched("u2", LONG_AGO, is_favorite=True)]))
+    assert fan_watched.category is Category.PROTECTED and fan_watched.reasons == ["favorite"]
+    fan_next = run(facts(states=[state("u2", is_favorite=True, is_next_for_user=True)]))
+    assert fan_next.reasons == ["favorite"] and "up to it" in fan_next.explanation
+    fan_resume = run(facts(states=[state("u2", is_favorite=True, episodes_in_progress=1)]))
+    assert fan_resume.reasons == ["favorite"]
+    not_reached = run(facts(states=[state("u2", is_favorite=True)]))
+    assert not_reached.category is Category.NEVER_PLAYED and "favorited" in not_reached.flags
+    sampled = run(facts(states=[watched("u2", LONG_AGO, episodes=1, is_favorite=True)]))
+    assert sampled.category is Category.NEVER_PLAYED  # sampling is not watching, even for a fan
+    off = run(
+        facts(states=[watched("u2", LONG_AGO, is_favorite=True)]), policy(protect_favorites=False)
+    )
+    assert off.category is Category.REVIEW_CLEANUP
 
 
 def test_keep_tag_on_the_series_protects():
@@ -279,11 +300,20 @@ def test_popular_series_is_protected_by_imdb_scale_votes():
     assert off.category is Category.NEVER_PLAYED
 
 
-def test_recently_added_from_sonarr_import_date():
+def test_recently_added_from_sonarr_import_date_within_the_grace_period():
     recent = NOW - relativedelta(months=2)
     f = run(facts(sonarr_season=sonarr_season(earliest_file_added_at=recent)))
     assert f.category is Category.PROTECTED and f.reasons == ["recently_added"]
     assert f.date_added == recent and f.date_added_source == "sonarr"
+    assert "3-month grace period" in f.explanation
+    # Past the grace but inside the window (first season, 12 months): a candidate.
+    past = run(
+        facts(
+            season_number=1,
+            sonarr_season=sonarr_season(earliest_file_added_at=NOW - relativedelta(months=5)),
+        )
+    )
+    assert past.category is Category.NEVER_PLAYED and past.window_months == 12
 
 
 def test_date_added_falls_back_to_first_seen_when_files_were_not_observed():

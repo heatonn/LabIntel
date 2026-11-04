@@ -55,7 +55,7 @@ Design for V0.3 (see 0009 and the roadmap in `docs/v0.1-plan.md`):
   the season and tag the series `needtranscode`; after the encode, `transcoded`. One
   approval per batch, journalled, reconciled two ways.
 
-## Not done (recommended rule changes, each needs code, tests and a note)
+## Recommended rule changes (done the same day: decision 0015)
 
 1. A grace period for additions nobody has watched (`unwatched_grace_months`, proposed 3):
    frees 579 GiB movies and 1,891 GiB seasons. The biggest lever found.

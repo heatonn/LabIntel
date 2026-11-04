@@ -128,9 +128,43 @@ def test_added_two_years_ago_never_played_is_never_played():
     assert "3 checked users" in f.explanation and "19.0 GiB" in f.explanation
 
 
-def test_stale_resume_position_is_protected():
+def test_undated_resume_position_is_protected():
     f = evaluate(facts(states=[state("u3", resume_ticks=5_000_000_000)]), ctx(), policy())
     assert f.category is Category.PROTECTED and f.reasons == ["in_progress"]
+
+
+def test_resume_position_protects_only_while_its_play_is_inside_the_window():
+    fresh = state("u3", resume_ticks=5_000_000_000, last_played_at=NOW - timedelta(days=30))
+    assert evaluate(facts(states=[fresh]), ctx(), policy()).reasons == ["in_progress"]
+    stale = state("u3", resume_ticks=5_000_000_000, last_played_at=NOW - relativedelta(months=14))
+    f = evaluate(facts(states=[stale]), ctx(), policy())
+    assert f.category is Category.REVIEW_CLEANUP and "stale_resume" in f.flags
+
+
+def test_unwatched_addition_is_protected_only_for_the_grace_period():
+    def added(months: int):
+        when = NOW - relativedelta(months=months)
+        return facts(
+            radarr=[
+                RadarrFact(
+                    instance="hd",
+                    has_file=True,
+                    file_added_at=when,
+                    added_at=when,
+                    file_size=1,
+                    resolution=1080,
+                    matched_by="tmdb",
+                )
+            ]
+        )
+
+    inside = evaluate(added(2), ctx(), policy())
+    assert inside.reasons == ["recently_added"] and "3-month grace period" in inside.explanation
+    # Added 4 months ago: inside the 6-month inactivity window, past the 3-month grace.
+    past = evaluate(added(4), ctx(), policy())
+    assert past.category is Category.NEVER_PLAYED
+    longer = evaluate(added(4), ctx(), policy(unwatched_grace_months=5))
+    assert longer.reasons == ["recently_added"]
 
 
 def test_exactly_on_the_cutoff_is_protected_one_second_earlier_is_not():

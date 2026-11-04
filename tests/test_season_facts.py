@@ -92,6 +92,11 @@ def test_facts_fold_episode_states_per_user_and_join_sonarr(store, fake_jellyfin
     assert admin.last_played_at == datetime(2026, 1, 10, 20, tzinfo=UTC) and not admin.is_favorite
     fam = next(st for st in s1.states if st.user_name == "family-user")
     assert fam.is_favorite and fam.episodes_played == 0  # favourite rides on every season
+    assert fam.is_next_for_user  # watched nothing yet: season 1 is where they would start
+    assert admin.is_next_for_user is False  # admin finished S1 (3 of 3 episodes)
+    s2_admin = next(st for st in seasons[2].states if st.user_name == "admin-user")
+    s2_fam = next(st for st in seasons[2].states if st.user_name == "family-user")
+    assert s2_admin.is_next_for_user and not s2_fam.is_next_for_user  # family sampled 1 ep
     assert (
         s1.sonarr_series
         and s1.sonarr_series.votes == 8200

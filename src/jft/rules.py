@@ -192,15 +192,22 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
                 Category.PROTECTED, ["favorite"], f"Protected: favorited by {len(fans)} user(s)."
             )
 
-    # 4. In progress.
+    # 4. In progress: a resume position whose last play is inside the window (or undated,
+    # the safe reading). A film paused over a year ago is not being watched (decision 0015).
     if policy.protect_in_progress:
-        watching = [st.user_name for st in facts.states if st.resume_ticks > 0]
+        watching = [
+            st.user_name
+            for st in facts.states
+            if st.resume_ticks > 0 and (st.last_played_at is None or st.last_played_at >= cutoff)
+        ]
         if watching:
             return finding(
                 Category.PROTECTED,
                 ["in_progress"],
                 f"Protected: {len(watching)} user(s) have a resume position.",
             )
+        if any(st.resume_ticks > 0 for st in facts.states):
+            flags.append("stale_resume")
 
     # 4b. Popular online: likely to be watched later, so keep it (decision 0006).
     by_votes = (
@@ -221,12 +228,15 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             parts.append(f"popularity {popularity:.0f}")
         return finding(Category.PROTECTED, ["popular"], f"Protected: popular ({', '.join(parts)}).")
 
-    # 5. Recently added. On-or-after the cutoff protects.
-    if added is not None and added >= cutoff:
+    # 5. Recently added: a grace period for additions nobody has watched yet. Shorter than
+    # the inactivity window (decision 0015); anything watched is judged by activity below.
+    grace = now - relativedelta(months=policy.unwatched_grace_months)
+    if added is not None and added >= grace:
         return finding(
             Category.PROTECTED,
             ["recently_added"],
-            f"Protected: added {_fmt(added)} ({added_source}), inside the {window}-month window.",
+            f"Protected: added {_fmt(added)} ({added_source}), inside the "
+            f"{policy.unwatched_grace_months}-month grace period.",
         )
 
     # 6. Recent activity. Exactly on the cutoff protects; a candidate must be strictly older.

@@ -73,6 +73,9 @@ class Policy(BaseModel):
 
     policy_version: int = Field(ge=1)
     inactivity_months: int = Field(default=6, ge=1)
+    # An addition nobody has watched is protected only this long after it arrived
+    # (decision 0015). Anything watched is judged by the inactivity window instead.
+    unwatched_grace_months: int = Field(default=3, ge=1)
     # Library names to scan. "all" means every library whose type is "movies".
     # A mixed-content library is scanned only when named here (Movie items only).
     libraries: Literal["all"] | list[str] = "all"

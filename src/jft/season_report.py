@@ -131,6 +131,7 @@ def to_json(
         "scan_fetched_at": _iso(ctx.scan_fetched_at),
         "policy_version": policy.policy_version,
         "inactivity_months": policy.inactivity_months,
+        "unwatched_grace_months": policy.unwatched_grace_months,
         "first_season_inactivity_months": policy.first_season_inactivity_months,
         "last_season_recent_air_months": policy.last_season_recent_air_months,
         "season_min_episodes_played": policy.season_min_episodes_played,

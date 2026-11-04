@@ -186,13 +186,11 @@ def test_preexisting_unmonitored_season_is_journalled_not_touched(world, fake_so
 
 def test_plan_remonitors_a_marked_season_the_rules_now_protect(world, fake_jellyfin, fake_sonarr):
     fake_sonarr.series[0]["seasons"][1]["monitored"] = False  # S1 marked (by hand or toolkit)
-    fake_sonarr.series[0]["tags"] = [3]
+    fake_sonarr.series[0]["tags"] = [1, 3]  # the owner's keep tag now protects every season
     fake_sonarr.tags[3] = "deletion"
-    fam = fake_jellyfin.items[("u-family", "lib-tv")]
-    next(i for i in fam if i["Type"] == "Series")["UserData"]["IsFavorite"] = True
     saved(world)
     policy, _, findings = findings_for(world)
-    assert all(f.category is Category.PROTECTED for f in findings)
+    assert {f.reasons[0] for f in findings} == {"sonarr_keep_tag"}
     with client() as c:
         raw, names = fresh(c)
         plan = plan_seasons(

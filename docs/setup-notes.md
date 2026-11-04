@@ -148,6 +148,10 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
   hand; the toolkit only removes tags it added (decision 0014).
 - Nothing was deleted. The owner deletes marked seasons in Sonarr when ready; the next
   `jft scan` refreshes the local mirror.
+- Later the same day the three rule changes landed (decision 0015: 3-month grace for
+  unwatched additions, favourites by season, stale resume positions). Candidate pools:
+  movies 3,837 GiB, seasons 3,819 GiB. Pending, not applied: 208 movie tags, 65 season
+  unmonitors and 46 series tags.
 
 ## Answers to check on the server (Milestone 1)
 

@@ -13,6 +13,7 @@ def test_repo_policy_file_loads():
     assert policy.policy_version == 1
     # The owner's windows (decision 0013): transcode sooner than delete, first seasons longer.
     assert policy.inactivity_months == 4 and policy.first_season_inactivity_months == 9
+    assert policy.unwatched_grace_months == 3
     assert policy.popular_min_votes == 13_400 and policy.series_popular_min_votes == 370_000
     assert policy.user_scope == "all"
 
