@@ -262,14 +262,50 @@ class FakeSonarr:
         self.router = router
         self.series: list[dict] = []
         self.files: dict[int, list[dict]] = {}  # series id -> episode files
-        self.tags: dict[int, str] = {1: "keep", 2: "season-deletion"}
-        self.failures: dict[str, int] = {}  # "status" / "series" / "tag" / "files:<id>"
+        self.tags: dict[int, str] = {1: "keep", 2: "transcoded"}
+        self.failures: dict[str, int] = {}  # "status" / "series" / "tag" / "files:<id>" / "put"
+        self.writes: list[tuple[str, str, dict]] = []  # (method, path, body)
         router.get(f"{SONARR_URL}/api/v3/system/status").mock(side_effect=self._status)
         router.get(f"{SONARR_URL}/api/v3/tag").mock(side_effect=self._tags)
+        router.post(f"{SONARR_URL}/api/v3/tag").mock(side_effect=self._create_tag)
         router.get(f"{SONARR_URL}/api/v3/series").mock(side_effect=self._series)
+        sonarr = httpx.URL(SONARR_URL)  # explicit host/port: the router's base_url is Jellyfin's
+        router.route(
+            method="PUT",
+            scheme=sonarr.scheme,
+            host=sonarr.host,
+            port=sonarr.port,
+            path__regex=r"^/api/v3/series/(?P<sid>\d+)$",
+        ).mock(side_effect=self._put_series)
         self.files_route = router.get(f"{SONARR_URL}/api/v3/episodefile").mock(
             side_effect=self._files
         )
+
+    def _create_tag(self, request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.writes.append(("POST", "/api/v3/tag", body))
+        new_id = max(self.tags, default=0) + 1
+        self.tags[new_id] = body["label"]
+        return httpx.Response(201, json={"id": new_id, "label": body["label"]})
+
+    def _put_series(self, request, sid: str) -> httpx.Response:
+        body = json.loads(request.content)
+        self.writes.append(("PUT", f"/api/v3/series/{sid}", body))
+        if "put" in self.failures:
+            return httpx.Response(self.failures["put"])
+        for i, s in enumerate(self.series):
+            if s["id"] == int(sid):
+                self.series[i] = body
+                return httpx.Response(202, json=body)
+        return httpx.Response(404)
+
+    def season_monitored(self, sid: int, number: int) -> bool:
+        s = next(x for x in self.series if x["id"] == sid)
+        return next(x["monitored"] for x in s["seasons"] if x["seasonNumber"] == number)
+
+    def tag_labels(self, sid: int) -> list[str]:
+        s = next(x for x in self.series if x["id"] == sid)
+        return sorted(self.tags[t] for t in s.get("tags", []) if t in self.tags)
 
     def _status(self, request) -> httpx.Response:
         if "status" in self.failures:

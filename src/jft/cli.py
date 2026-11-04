@@ -23,6 +23,7 @@ from jft.scan import CoverageStatus, fetch_snapshot, select_libraries, show_libr
 from jft.season_facts import load_season_facts
 from jft.season_rules import evaluate_seasons
 from jft.shows import fetch_shows
+from jft.sonarr import marks
 from jft.sonarr.client import SonarrClient, SonarrError
 from jft.sonarr.fetch import fetch_sonarr
 
@@ -49,8 +50,12 @@ def main() -> None:
     """Read-only Jellyfin library intelligence and cleanup reports."""
 
 
-def _sonarr_client() -> SonarrClient | None:
-    """The configured Sonarr instance, GET-only, or None when none is set."""
+def _sonarr_client(writable_tags: set[str] | None = None) -> SonarrClient | None:
+    """The configured Sonarr instance, or None when none is set.
+
+    GET-only unless `writable_tags` is given; then it may create those tags and change
+    season monitoring and series tags, nothing else (see jft.sonarr.client).
+    """
     try:
         settings = SonarrSettings()
         if not settings.configured():
@@ -58,7 +63,9 @@ def _sonarr_client() -> SonarrClient | None:
     except ValueError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from None
-    return SonarrClient(str(settings.url), settings.api_key.get_secret_value())
+    return SonarrClient(
+        str(settings.url), settings.api_key.get_secret_value(), writable_tags=writable_tags
+    )
 
 
 def _policy(path: Path) -> Policy:
@@ -479,14 +486,42 @@ def _resolve(store: Store, movie: str):
         raise typer.Exit(2) from None
 
 
+def _resolve_series(store: Store, query: str):
+    try:
+        return store.find_series(query)
+    except LookupError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from None
+
+
+def _season_exclusion(
+    store: Store, query: str, season: int, kind: ExclusionKind, reason, expires=None
+) -> str:
+    found = _resolve_series(store, query)
+    try:
+        store.add_season_exclusion(found.jellyfin_id, season, kind, reason, expires)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from None
+    return f"{found.title} ({found.year}) season {season}"
+
+
+SEASON_HELP = "Treat the name as a series and act on this season number (V0.2)."
+
+
 @app.command()
 def keep(
     movie: Annotated[str, typer.Argument(help="Jellyfin item ID or exact title.")],
     reason: Annotated[str | None, typer.Option(help="Why it is kept.")] = None,
+    season: Annotated[int | None, typer.Option(help=SEASON_HELP)] = None,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
 ) -> None:
-    """Protect a movie permanently. Toolkit state only; Jellyfin and Radarr are untouched."""
+    """Protect a movie (or a season) permanently. Toolkit state only; servers untouched."""
     store = _open_store(db)
+    if season is not None:
+        label = _season_exclusion(store, movie, season, ExclusionKind.KEEP, reason)
+        typer.echo(f"Keep rule added for {label}.")
+        return
     found = _resolve(store, movie)
     store.add_exclusion(found.jellyfin_item_id, ExclusionKind.KEEP, reason)
     typer.echo(f"Keep rule added for {found.title} ({found.year}) [{found.jellyfin_item_id}].")
@@ -498,9 +533,10 @@ def snooze(
     until: Annotated[str | None, typer.Option(help="Protect until this date (YYYY-MM-DD).")] = None,
     days: Annotated[int | None, typer.Option(help="Protect for this many days from now.")] = None,
     reason: Annotated[str | None, typer.Option(help="Why.")] = None,
+    season: Annotated[int | None, typer.Option(help=SEASON_HELP)] = None,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
 ) -> None:
-    """Protect a movie until a date. Toolkit state only."""
+    """Protect a movie (or a season) until a date. Toolkit state only."""
     if (until is None) == (days is None):
         typer.echo("Give exactly one of --until YYYY-MM-DD or --days N.", err=True)
         raise typer.Exit(2)
@@ -513,6 +549,10 @@ def snooze(
             typer.echo(f"--until must be YYYY-MM-DD, got {until!r}.", err=True)
             raise typer.Exit(2) from None
     store = _open_store(db)
+    if season is not None:
+        label = _season_exclusion(store, movie, season, ExclusionKind.SNOOZE, reason, expires)
+        typer.echo(f"Snoozed {label} until {expires.date().isoformat()}.")
+        return
     found = _resolve(store, movie)
     store.add_exclusion(found.jellyfin_item_id, ExclusionKind.SNOOZE, reason, expires)
     typer.echo(f"Snoozed {found.title} ({found.year}) until {expires.date().isoformat()}.")
@@ -521,10 +561,20 @@ def snooze(
 @app.command()
 def unkeep(
     movie: Annotated[str, typer.Argument(help="Jellyfin item ID or exact title.")],
+    season: Annotated[int | None, typer.Option(help=SEASON_HELP)] = None,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
 ) -> None:
-    """Remove every active keep rule and snooze for a movie (kept in history)."""
+    """Remove every active keep rule and snooze for a movie or season (kept in history)."""
     store = _open_store(db)
+    if season is not None:
+        found = _resolve_series(store, movie)
+        try:
+            n = store.remove_season_exclusions(found.jellyfin_id, season)
+        except ValueError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(2) from None
+        typer.echo(f"Removed {n} exclusion(s) for {found.title} ({found.year}) season {season}.")
+        return
     found = _resolve(store, movie)
     n = store.remove_exclusions(found.jellyfin_item_id)
     typer.echo(f"Removed {n} exclusion(s) for {found.title} ({found.year}).")
@@ -553,13 +603,109 @@ def _require_fresh_scan(ctx, policy: Policy) -> None:
         raise typer.Exit(1)
 
 
-def _confirm(plan_lines: list[str], changes: int, yes: bool) -> None:
+def _confirm(plan_lines: list[str], changes: int, yes: bool, where: str = "Radarr") -> None:
     for line in plan_lines:
         typer.echo(line)
     if yes:
         return
-    if not typer.confirm(f"Apply these {changes} change(s) in Radarr?", default=False):
+    if not typer.confirm(f"Apply these {changes} change(s) in {where}?", default=False):
         typer.echo("Nothing changed.", err=True)
+        raise typer.Exit(1)
+
+
+def _sonarr_for_marks(loaded: Policy) -> SonarrClient:
+    client = _sonarr_client(writable_tags={loaded.sonarr_deletion_tag})
+    if client is None:
+        typer.echo("No Sonarr instance configured (see .env.example).", err=True)
+        raise typer.Exit(2)
+    return client
+
+
+def _fresh_sonarr(client: SonarrClient) -> tuple[list[dict], dict[int, str]]:
+    """Series and tags as Sonarr reports them right now; hand edits must be seen."""
+    try:
+        return client.series_raw(), client.tags()
+    except SonarrError as e:
+        typer.echo(f"Sonarr: {e}", err=True)
+        raise typer.Exit(1) from None
+
+
+def _mark_seasons(
+    names: list[str] | None, dry_run: bool, yes: bool, remonitor: bool, db: Path, policy: Path
+) -> None:
+    store = _open_store(db)
+    loaded, ctx, findings = _evaluate_seasons(db, policy, store)
+    _require_fresh_scan(ctx, loaded)
+    only: set[int] | None = None
+    if names:
+        wanted = {_resolve_series(store, n).jellyfin_id for n in names}
+        only = {f.sonarr_id for f in findings if f.series_jellyfin_id in wanted and f.sonarr_id}
+    client = _sonarr_for_marks(loaded)
+    try:
+        fresh, tag_names = _fresh_sonarr(client)
+        plan = marks.plan_seasons(
+            findings=findings,
+            fresh=fresh,
+            tag_names=tag_names,
+            policy=loaded,
+            journal=store.season_journal_state(),
+            only_series=only,
+            remonitor=remonitor,
+        )
+        lines = marks.describe(plan, findings)
+        if dry_run or plan.empty:
+            for line in lines:
+                typer.echo(line)
+            if dry_run and not plan.empty:
+                typer.echo("Dry run: nothing changed.", err=True)
+            return
+        _confirm(lines, plan.changes, yes, where="Sonarr")
+        result = marks.apply_plan(plan, client, store, findings, ctx.scan_id)
+    finally:
+        client.close()
+    typer.echo(
+        f"Sonarr:    {result.unmonitored} season(s) unmonitored, {result.monitored} re-monitored, "
+        f"{result.tags_added} tag(s) added, {result.tags_removed} removed, {result.failed} "
+        f"failed; journalled in {db}"
+    )
+    if result.failed:
+        raise typer.Exit(1)
+
+
+def _unmark_seasons(
+    names: list[str] | None, dry_run: bool, yes: bool, db: Path, policy: Path
+) -> None:
+    store = _open_store(db)
+    loaded = _policy(policy)
+    only: set[int] | None = None
+    if names:
+        _, _, findings = _evaluate_seasons(db, policy, store)
+        wanted = {_resolve_series(store, n).jellyfin_id for n in names}
+        only = {f.sonarr_id for f in findings if f.series_jellyfin_id in wanted and f.sonarr_id}
+    client = _sonarr_for_marks(loaded)
+    try:
+        fresh, tag_names = _fresh_sonarr(client)
+        plan = marks.plan_unmark_seasons(
+            fresh=fresh,
+            tag_names=tag_names,
+            policy=loaded,
+            journal=store.season_journal_state(),
+            only_series=only,
+        )
+        lines = marks.describe(plan, [])
+        if dry_run or plan.empty:
+            for line in lines:
+                typer.echo(line)
+            return
+        _confirm(lines, plan.changes, yes, where="Sonarr")
+        result = marks.apply_plan(plan, client, store, [], None)
+    finally:
+        client.close()
+    typer.echo(
+        f"Sonarr:    {result.monitored} season(s) re-monitored, {result.tags_removed} tag(s) "
+        f"removed, {result.failed} failed"
+    )
+    if result.failed:
         raise typer.Exit(1)
 
 
@@ -580,14 +726,31 @@ def mark(
     replace: Annotated[
         bool, typer.Option("--replace", help="Swap the other disposition tag when present.")
     ] = False,
+    kind: Annotated[
+        ReportKind, typer.Option("--kind", help="movies (Radarr tags) or seasons (Sonarr).")
+    ] = ReportKind.MOVIES,
+    remonitor: Annotated[
+        bool,
+        typer.Option(
+            "--remonitor/--no-remonitor",
+            help="seasons: also re-monitor marked seasons that no longer qualify.",
+        ),
+    ] = True,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
     policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
 ) -> None:
-    """Reconcile a disposition tag in Radarr with the current findings.
+    """Reconcile the deletion marks in Radarr (tags) or Sonarr (season monitoring) with the
+    current findings.
 
-    The toolkit's only write. Adds the tag to every current candidate and removes it from
-    rows that no longer qualify, after one confirmation per batch. Never deletes anything.
+    The toolkit's only writes. Adds the mark to every current candidate and removes it from
+    items that no longer qualify, after one confirmation per batch. Never deletes anything.
     """
+    if kind is ReportKind.SEASONS:
+        if tag != "deletion":
+            typer.echo("Seasons carry only the deletion mark in V0.2.", err=True)
+            raise typer.Exit(2)
+        _mark_seasons(movies, dry_run, yes, remonitor, db, policy)
+        return
     store = _open_store(db)
     loaded, ctx, findings = _evaluate(db, policy, store)
     names = _tag_names(loaded)
@@ -667,10 +830,20 @@ def unmark(
         bool, typer.Option("--dry-run", help="Show the plan; change nothing.")
     ] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt.")] = False,
+    kind: Annotated[
+        ReportKind, typer.Option("--kind", help="movies (Radarr tags) or seasons (Sonarr).")
+    ] = ReportKind.MOVIES,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
     policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
 ) -> None:
-    """Remove a disposition tag from every row that carries it (or from the named movies)."""
+    """Remove a disposition tag from every row that carries it (or from the named movies).
+
+    With --kind seasons: re-monitor every season the toolkit unmonitored and drop the
+    deletion tags it added; the owner's own marks stay.
+    """
+    if kind is ReportKind.SEASONS:
+        _unmark_seasons(movies, dry_run, yes, db, policy)
+        return
     store = _open_store(db)
     loaded = _policy(policy)
     names = _tag_names(loaded)
@@ -709,10 +882,26 @@ def unmark(
 @app.command(name="tag-log")
 def tag_log(
     limit: Annotated[int, typer.Option(help="How many journal rows to show.")] = 30,
+    kind: Annotated[
+        ReportKind, typer.Option("--kind", help="movies (Radarr) or seasons (Sonarr).")
+    ] = ReportKind.MOVIES,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
 ) -> None:
-    """Show the journal of every tag the toolkit added or removed in Radarr."""
+    """Show the journal of every change the toolkit made in Radarr or Sonarr."""
     store = _open_store(db)
+    if kind is ReportKind.SEASONS:
+        rows = store.season_actions(limit)
+        if not rows:
+            typer.echo("No Sonarr actions recorded.")
+            return
+        for a in rows:
+            status = "ok" if a.ok else f"FAILED: {a.error}"
+            where = f"S{a.season_number:02d}" if a.season_number is not None else f"'{a.tag}'"
+            typer.echo(
+                f"{a.created_at.isoformat(timespec='minutes')}  {a.action:<11} {a.title} {where}"
+                f"  ({a.category or '-'})  {status}"
+            )
+        return
     rows = store.tag_actions(limit)
     if not rows:
         typer.echo("No tag actions recorded.")

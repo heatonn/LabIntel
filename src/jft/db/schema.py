@@ -446,6 +446,46 @@ class RadarrTagAction(Base):
     error: Mapped[str | None] = mapped_column(String)
 
 
+class SonarrSeasonAction(Base):
+    """Journal of every change the toolkit made in Sonarr, per season (revision 0006).
+
+    `action` is unmonitor / monitor (re-monitor) / tag_add / tag_remove, or `preexisting`:
+    a season that was already unmonitored for deletion before the toolkit first ran, recorded
+    so the journal can tell the owner's marks from the toolkit's. Never deleted.
+    """
+
+    __tablename__ = "sonarr_season_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    sonarr_id: Mapped[int] = mapped_column(Integer, index=True)
+    series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id"), index=True)
+    title: Mapped[str] = mapped_column(String)
+    season_number: Mapped[int | None] = mapped_column(Integer)  # None for series tag actions
+    action: Mapped[str] = mapped_column(String)
+    tag: Mapped[str | None] = mapped_column(String)
+    category: Mapped[str | None] = mapped_column(String)
+    explanation: Mapped[str | None] = mapped_column(String)
+    toolkit_version: Mapped[str] = mapped_column(String)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(String)
+
+
+class SeasonExclusion(Base):
+    """A manual keep rule or snooze on one season (revision 0006). Toolkit state only."""
+
+    __tablename__ = "season_exclusions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    season_id: Mapped[int] = mapped_column(ForeignKey("seasons.id"), index=True)
+    kind: Mapped[str] = mapped_column(String)
+    reason: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
 class Exclusion(Base):
     """A manual keep rule or snooze. Toolkit state only; Jellyfin never sees these."""
 

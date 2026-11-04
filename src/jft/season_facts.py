@@ -23,6 +23,7 @@ from jft.db.schema import (
     Library,
     ScanRun,
     Season,
+    SeasonExclusion,
     Series,
     SeriesLibrary,
     ShowsRun,
@@ -143,6 +144,11 @@ def load_season_facts(
         favorites: dict[int, set[int]] = defaultdict(set)  # series db id -> user db ids
         for st in s.scalars(select(UserSeriesState).where(UserSeriesState.is_favorite)).all():
             favorites[st.series_id].add(st.user_id)
+        exclusions: dict[int, list[SeasonExclusion]] = defaultdict(list)  # season db id
+        for ex in s.scalars(
+            select(SeasonExclusion).where(SeasonExclusion.removed_at.is_(None))
+        ).all():
+            exclusions[ex.season_id].append(ex)
 
         # One pass over the (large) episode-state table, folding rows per (season, user).
         per_user: dict[tuple[int, int | None], dict[int, dict]] = defaultdict(dict)
@@ -258,6 +264,15 @@ def load_season_facts(
                     states=states,
                     users_checked=sorted(checked),
                     users_failed=sorted(failed),
+                    exclusions=[
+                        ExclusionFact(
+                            kind=ex.kind,
+                            reason=ex.reason,
+                            created_at=ex.created_at,
+                            expires_at=ex.expires_at,
+                        )
+                        for ex in (exclusions.get(season.id, []) if season else [])
+                    ],
                     sonarr_series=SonarrSeriesFact(
                         sonarr_id=ss.sonarr_id,
                         matched_by=ss.matched_by,

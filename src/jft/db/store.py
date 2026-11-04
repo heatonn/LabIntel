@@ -10,7 +10,7 @@ Rules (see docs/decisions/0002-persistence.md):
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -35,12 +35,14 @@ from jft.db.schema import (
     ScanRun,
     ScanStatus,
     Season,
+    SeasonExclusion,
     Series,
     SeriesLibrary,
     Server,
     ShowsRun,
     SonarrRun,
     SonarrSeason,
+    SonarrSeasonAction,
     SonarrSeries,
     User,
     UserEpisodeState,
@@ -60,6 +62,15 @@ def _basename(path: str) -> str:
 
 
 EPISODE_STATE_CHUNK = 3000  # rows per bulk upsert; 9 columns x 3000 = 27,000 < 32,766
+
+
+@dataclass
+class SeasonJournalState:
+    """The journal reduced to "what did the toolkit do that still stands" (V0.2 M4)."""
+
+    known: set[tuple[int, int]] = field(default_factory=set)  # any row for (sonarr id, season)
+    unmonitored_by_toolkit: set[tuple[int, int]] = field(default_factory=set)
+    tagged_by_toolkit: set[int] = field(default_factory=set)  # sonarr ids
 
 
 @dataclass
@@ -890,7 +901,98 @@ class Store:
                 select(RadarrTagAction).order_by(RadarrTagAction.id.desc()).limit(limit)
             ).all()
 
+    # -- Sonarr season marks (V0.2 M4) ---------------------------------------------------
+
+    def season_journal_state(self) -> "SeasonJournalState":
+        """What the journal says the toolkit did in Sonarr, reduced to the latest action."""
+        state = SeasonJournalState()
+        with self.session() as s:
+            rows = s.scalars(
+                select(SonarrSeasonAction)
+                .where(SonarrSeasonAction.ok)
+                .order_by(SonarrSeasonAction.id)
+            ).all()
+        for a in rows:
+            if a.season_number is not None:
+                key = (a.sonarr_id, a.season_number)
+                state.known.add(key)
+                if a.action == "unmonitor":
+                    state.unmonitored_by_toolkit.add(key)
+                elif a.action == "monitor":
+                    state.unmonitored_by_toolkit.discard(key)
+            elif a.action == "tag_add":
+                state.tagged_by_toolkit.add(a.sonarr_id)
+            elif a.action == "tag_remove":
+                state.tagged_by_toolkit.discard(a.sonarr_id)
+        return state
+
+    def add_season_actions(self, actions: list[SonarrSeasonAction]) -> None:
+        with self.session() as s:
+            links = dict(
+                s.execute(
+                    select(SonarrSeries.sonarr_id, SonarrSeries.series_id).where(
+                        SonarrSeries.series_id.is_not(None)
+                    )
+                ).all()
+            )
+            for a in actions:
+                a.series_id = links.get(a.sonarr_id)
+            s.add_all(actions)
+            s.commit()
+
+    def season_actions(self, limit: int = 50) -> list[SonarrSeasonAction]:
+        with self.session() as s:
+            return s.scalars(
+                select(SonarrSeasonAction).order_by(SonarrSeasonAction.id.desc()).limit(limit)
+            ).all()
+
+    def set_sonarr_season_monitored(self, sonarr_id: int, season_number: int, on: bool) -> None:
+        """Mirror a monitoring change so the next report sees it before a rescan."""
+        with self.session() as s:
+            row = s.scalar(
+                select(SonarrSeason)
+                .join(SonarrSeries)
+                .where(
+                    SonarrSeries.sonarr_id == sonarr_id, SonarrSeason.season_number == season_number
+                )
+            )
+            if row is not None:
+                row.monitored = on
+                s.commit()
+
+    def set_sonarr_series_tags(self, sonarr_id: int, tags: list[str]) -> None:
+        with self.session() as s:
+            row = s.scalar(select(SonarrSeries).where(SonarrSeries.sonarr_id == sonarr_id))
+            if row is not None:
+                row.tags = list(tags)
+                s.commit()
+
     # -- lookup --------------------------------------------------------------------------
+
+    def find_series(self, query: str) -> Series:
+        """Resolve a Jellyfin series id or an exact (case-insensitive) title to one series."""
+        with self.session() as s:
+            by_id = s.scalar(select(Series).where(Series.jellyfin_id == query))
+            if by_id is not None:
+                return by_id
+            matches = s.scalars(
+                select(Series).where(func.lower(Series.title) == query.strip().lower())
+            ).all()
+            if len(matches) == 1:
+                return matches[0]
+            if not matches:
+                like = s.scalars(
+                    select(Series).where(Series.title.ilike(f"%{query.strip()}%")).limit(8)
+                ).all()
+                hint = (
+                    " Did you mean: "
+                    + "; ".join(f"{m.title} ({m.year}) [{m.jellyfin_id}]" for m in like)
+                    if like
+                    else ""
+                )
+                raise LookupError(f"No series titled {query!r}.{hint}")
+            options = "; ".join(f"{m.title} ({m.year}) [{m.jellyfin_id}]" for m in matches)
+            raise LookupError(f"{len(matches)} series are titled {query!r}; use the ID: {options}")
 
     def find_movie(self, query: str) -> Movie:
         """Resolve a Jellyfin item ID or an exact (case-insensitive) title to one movie.
@@ -944,6 +1046,53 @@ class Store:
             s.add(row)
             s.commit()
             return row.id
+
+    def _season(self, s: Session, series_jellyfin_id: str, season_number: int) -> Season:
+        row = s.scalar(
+            select(Season)
+            .join(Series)
+            .where(Series.jellyfin_id == series_jellyfin_id, Season.season_number == season_number)
+        )
+        if row is None:
+            raise ValueError(
+                f"series {series_jellyfin_id!r} has no season {season_number} in Jellyfin"
+            )
+        return row
+
+    def add_season_exclusion(
+        self,
+        series_jellyfin_id: str,
+        season_number: int,
+        kind: ExclusionKind,
+        reason: str | None = None,
+        expires_at: datetime | None = None,
+    ) -> int:
+        """Record a keep rule or snooze for one season. Toolkit state only."""
+        with self.session() as s:
+            season = self._season(s, series_jellyfin_id, season_number)
+            row = SeasonExclusion(
+                season_id=season.id,
+                kind=kind,
+                reason=reason,
+                created_at=datetime.now(UTC),
+                expires_at=expires_at,
+            )
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def remove_season_exclusions(self, series_jellyfin_id: str, season_number: int) -> int:
+        with self.session() as s:
+            season = self._season(s, series_jellyfin_id, season_number)
+            rows = s.scalars(
+                select(SeasonExclusion).where(
+                    SeasonExclusion.season_id == season.id, SeasonExclusion.removed_at.is_(None)
+                )
+            ).all()
+            for row in rows:
+                row.removed_at = datetime.now(UTC)
+            s.commit()
+            return len(rows)
 
     def remove_exclusions(self, jellyfin_item_id: str) -> int:
         """Mark every active exclusion for the movie as removed (never deleted)."""

@@ -40,6 +40,7 @@ class SeasonFinding(BaseModel):
     year: int | None
     season_number: int | None
     season_jellyfin_id: str | None
+    sonarr_id: int | None  # the series in Sonarr; what `jft mark` acts on
     tier: Tier
     category: Category
     reasons: list[str]
@@ -184,6 +185,7 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             year=facts.year,
             season_number=facts.season_number,
             season_jellyfin_id=facts.season_jellyfin_id,
+            sonarr_id=ss.sonarr_id if ss else None,
             tier=tier,
             category=category,
             reasons=reasons,
