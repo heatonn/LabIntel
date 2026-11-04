@@ -133,6 +133,22 @@ seasons doubted for undated plays are all protected by something else. The 26 pr
 seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first three
 (decision 0013); candidate pools after: movies 3,264 GiB, seasons 2,241 GiB.
 
+## First season marking run (4 Nov 2026, M4)
+
+- `jft mark --kind seasons`, approved by the owner at the prompt: **121 seasons unmonitored**
+  (1.8 TiB of never-played and inactive seasons), **3 re-monitored** (Bleach S17 and The
+  Rookie S08, favourited; Ghost in the Shell SAC S03, added in July), **54 series tagged
+  `deletion`**, 10 pre-existing hand-marks journalled, 0 failures, 178 changes in one batch.
+- Left alone by design: 7 series tagged `transcoded*`/`needtranscode` (One Piece,
+  Supernatural, Adam Ruins Everything, It's Always Sunny, South Park, Top Gear, My Little
+  Pony) and 8 series the owner unmonitored as a whole.
+- Verified read-only afterwards: every journal row matches Sonarr's live state; Sonarr now
+  has 212 unmonitored seasons with files and 68 series tagged `deletion`.
+- Marvel's Iron Fist and The Defenders keep the series-level `deletion` tag the owner set by
+  hand; the toolkit only removes tags it added (decision 0014).
+- Nothing was deleted. The owner deletes marked seasons in Sonarr when ready; the next
+  `jft scan` refreshes the local mirror.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
