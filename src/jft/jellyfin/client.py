@@ -1,8 +1,4 @@
-"""GET-only Jellyfin API client.
-
-A Jellyfin API key has administrator rights, so read-only is enforced here, in code:
-every request passes through a hook that rejects any method other than GET.
-"""
+"""GET-only Jellyfin API client."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -125,14 +121,7 @@ class JellyfinClient:
         fields: str | None = None,
         page_size: int | None = None,
     ) -> Iterator[ItemsPage]:
-        """Yield pages of items of one type in one library, as seen by one user.
-
-        Always includes UserData. `fields` asks for the heavy extras (paths, media sources);
-        without it only IDs, names, numbers and UserData come back, so larger pages are safe.
-        Sorted by creation date so items added mid-scan land at the end rather than shifting
-        earlier pages. Callers should still dedupe by item ID and compare against
-        total_record_count.
-        """
+        """Yield pages of items of one type in one library, as seen by one user."""
         params = self._item_params(user_id, library_id, item_type, fields=fields)
         limit = page_size or (self.page_size if fields else self.state_page_size)
         start = 0

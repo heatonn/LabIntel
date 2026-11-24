@@ -83,17 +83,20 @@ class Policy(BaseModel):
     # 4K files (2160p or taller) cost far more space, so they get a shorter window.
     uhd_inactivity_months: int = Field(default=3, ge=1)
     uhd_min_height: int = Field(default=2160, ge=1)
-    # Shows (V0.2). A user's engagement with a season counts only once they have played this
-    # many of its episodes (or all of a shorter season): watching the pilot and leaving is
-    # sampling, not viewing. First seasons keep longer; a last season is protected while it
-    # aired recently or is still airing.
+    # Shows (V0.2, revised 24 Nov 2026, decision 0016). A show is judged as a unit: a season
+    # is kept only while someone is *actively watching* it or an earlier season; otherwise
+    # the whole show, first season included, is a candidate at once.
+    # A user has *watched* a season (history) at `season_min_episodes_played` played episodes
+    # or all of a shorter season; fewer is sampling. A user is *actively watching* a season
+    # when their latest play in it is inside `inactivity_months` and they played at least
+    # `active_min_episodes_played` of its episodes, or have a resume position in it.
     season_min_episodes_played: int = Field(default=3, ge=1)
-    first_season_inactivity_months: int = Field(default=12, ge=1)
-    last_season_recent_air_months: int = Field(default=6, ge=1)
+    active_min_episodes_played: int = Field(default=1, ge=1)
     large_season_gib: float | None = Field(default=50.0, ge=0)
     # Sonarr reports IMDb-scale vote counts (median 28k on this server, Breaking Bad 2.7M),
-    # so series have their own popularity threshold; null disables it.
-    series_popular_min_votes: int | None = Field(default=200_000, ge=0)
+    # so series have their own popularity threshold. Off by default since 0016: a show nobody
+    # is watching goes however popular it is; set a number to bring the hold back.
+    series_popular_min_votes: int | None = Field(default=None, ge=0)
     sonarr_keep_tag: str = "keep"
     sonarr_deletion_tag: str = "deletion"
     sonarr_need_transcode_tag: str = "needtranscode"

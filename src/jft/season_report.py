@@ -38,6 +38,7 @@ COLUMNS = [
     "users_checked",
     "users_engaged",
     "users_sampled",
+    "users_active",
     "episode_count",
     "file_count",
     "size_bytes",
@@ -62,15 +63,12 @@ def sort_season_findings(
     return sorted(findings, key=lambda f: (when(f), -f.size_bytes, ident(f)))
 
 
-_PARTWAY = re.compile(r"\(.+?: (\d+ of \d+ episodes)\)")
+_BY_USER = re.compile(r"\bby [^.;()\n]+")  # every "by <name>" the rules write
 
 
 def scrub_users(f: SeasonFinding) -> SeasonFinding:
-    """Drop usernames from the finding and its sentence (both forms the rules write)."""
-    text = f.explanation
-    if f.latest_activity_user:
-        text = text.replace(f"by {f.latest_activity_user}", "by a user")
-    text = _PARTWAY.sub(r"(a user: \1)", text)
+    """Drop usernames from the finding and its sentence, whichever user the rules named."""
+    text = _BY_USER.sub("by a user", f.explanation)
     return f.model_copy(update={"latest_activity_user": None, "explanation": text})
 
 
@@ -98,6 +96,7 @@ def row(f: SeasonFinding, include_users: bool) -> dict:
         "users_checked": f.users_checked,
         "users_engaged": f.users_engaged,
         "users_sampled": f.users_sampled,
+        "users_active": f.users_active,
         "episode_count": f.episode_count,
         "file_count": f.file_count,
         "size_bytes": f.size_bytes,
@@ -132,9 +131,8 @@ def to_json(
         "policy_version": policy.policy_version,
         "inactivity_months": policy.inactivity_months,
         "unwatched_grace_months": policy.unwatched_grace_months,
-        "first_season_inactivity_months": policy.first_season_inactivity_months,
-        "last_season_recent_air_months": policy.last_season_recent_air_months,
         "season_min_episodes_played": policy.season_min_episodes_played,
+        "active_min_episodes_played": policy.active_min_episodes_played,
         "users_in_scope": len(ctx.in_scope_users),
         "users_excluded_by_policy": len(ctx.excluded_users),
         "size_note": "size_bytes is Sonarr's bytes on disk selected for review; reclaim: unknown",
@@ -150,9 +148,10 @@ def summary_lines(ctx: EvidenceContext, policy: Policy, findings: list[SeasonFin
         f"Scan:      #{ctx.scan_id} ({ctx.scan_status}), {age_h:.1f} h old (shows)",
         f"Users:     {len(ctx.in_scope_users)} in scope, {len(ctx.excluded_users)} excluded "
         f"by policy, {len(ctx.missing_users)} gone from server",
-        f"Policy:    v{policy.policy_version}, {policy.inactivity_months}-month window "
-        f"({policy.first_season_inactivity_months} for first seasons), "
-        f"{policy.season_min_episodes_played} episodes to count as watched",
+        f"Policy:    v{policy.policy_version}, {policy.inactivity_months}-month window, "
+        f"{policy.unwatched_grace_months}-month grace, "
+        f"{policy.season_min_episodes_played} episodes to count as watched, "
+        f"{policy.active_min_episodes_played} inside the window as actively watching",
         "",
         f"{'Category':<20}{'Seasons':>8}{'GiB':>10}",
     ]

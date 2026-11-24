@@ -1,7 +1,7 @@
 """V0.2 M3: season facts out of the database, and `jft report --kind seasons`."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from typer.testing import CliRunner
@@ -28,7 +28,8 @@ from jft.sonarr.fetch import fetch_sonarr
 
 runner = CliRunner()
 LIBS = ["Movies", "Shows"]
-NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
+NOW = datetime.now(UTC).replace(microsecond=0)
+RECENT = NOW - timedelta(days=5)  # family's play in S2: inside any window, so "active"
 
 
 @pytest.fixture
@@ -50,7 +51,7 @@ def world(fake_jellyfin, fake_sonarr, with_sonarr=True):
     family = fake_jellyfin.items[("u-family", "lib-tv")]
     next(i for i in family if i["Type"] == "Series")["UserData"]["IsFavorite"] = True
     next(i for i in family if i["Id"] == "s1-s2e1")["UserData"].update(
-        Played=True, PlayCount=1, LastPlayedDate="2026-10-30T20:00:00.0000000Z"
+        Played=True, PlayCount=1, LastPlayedDate=RECENT.strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
     )
     next(i for i in family if i["Id"] == "s1-s2e2")["UserData"]["PlaybackPositionTicks"] = 9_000
     if with_sonarr:
@@ -92,11 +93,11 @@ def test_facts_fold_episode_states_per_user_and_join_sonarr(store, fake_jellyfin
     assert admin.last_played_at == datetime(2026, 1, 10, 20, tzinfo=UTC) and not admin.is_favorite
     fam = next(st for st in s1.states if st.user_name == "family-user")
     assert fam.is_favorite and fam.episodes_played == 0  # favourite rides on every season
-    assert fam.is_next_for_user  # watched nothing yet: season 1 is where they would start
-    assert admin.is_next_for_user is False  # admin finished S1 (3 of 3 episodes)
-    s2_admin = next(st for st in seasons[2].states if st.user_name == "admin-user")
+    assert not admin.is_active and not fam.is_active  # admin's S1 plays are from January
     s2_fam = next(st for st in seasons[2].states if st.user_name == "family-user")
-    assert s2_admin.is_next_for_user and not s2_fam.is_next_for_user  # family sampled 1 ep
+    assert s2_fam.is_active  # one recent play plus a resume position
+    assert s1.series_active_seasons == [2] and seasons[3].series_active_seasons == [2]
+    assert s1.series_latest_added == datetime(2025, 4, 21, 3, tzinfo=UTC)
     assert (
         s1.sonarr_series
         and s1.sonarr_series.votes == 8200
@@ -110,7 +111,7 @@ def test_facts_fold_episode_states_per_user_and_join_sonarr(store, fake_jellyfin
     s2 = seasons[2]
     fam2 = next(st for st in s2.states if st.user_name == "family-user")
     assert (fam2.episodes_played, fam2.episodes_in_progress) == (1, 1)
-    assert fam2.last_played_at == datetime(2026, 10, 30, 20, tzinfo=UTC)
+    assert fam2.last_played_at == RECENT
 
     s3 = seasons[3]  # Sonarr-only: files on disk, no Jellyfin season item
     assert s3.season_jellyfin_id is None and s3.episode_count == 0
@@ -174,11 +175,17 @@ def test_report_kind_seasons_text(fake_jellyfin, fake_sonarr, sonarr_env, tmp_pa
     assert "Scan:      #1 (complete)" in result.output and "(shows)" in result.output
     assert "3 episodes to count as watched" in result.output
     assert "Category             Seasons       GiB" in result.output
-    # S1: favourite (family) -> protected; S2: favourite too; S3: not in Jellyfin -> doubt.
-    assert "protected: 2 seasons" in result.output
-    assert "- Show s1 S01 (2015)  [first" in result.output
-    assert "favorited by 1 user(s)" in result.output
+    # Family is actively watching S2 -> protected; S1 is behind the watcher -> candidate;
+    # S3 is not in Jellyfin -> doubt.
+    assert "protected: 1 seasons" in result.output
+    assert "- Show s1 S02 (2015)  [inner" in result.output
+    assert "actively watching this season" in result.output
     assert "Tiers: first 1, inner 1, last 1" in result.output
+    behind = runner.invoke(
+        app, ["report", "--kind", "seasons", "--db", str(db), "--show", "review_cleanup"]
+    )
+    assert "- Show s1 S01 (2015)  [first" in behind.output
+    assert "past this season (on S02)" in behind.output
 
 
 def test_report_kind_seasons_exports(fake_jellyfin, fake_sonarr, sonarr_env, tmp_path):

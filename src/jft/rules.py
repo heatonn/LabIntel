@@ -1,11 +1,4 @@
-"""The cleanup rules: pure functions from facts to findings.
-
-No network, no database. `evaluate` takes one movie's facts, the evidence context and the
-policy, and returns a Finding with its category, machine-readable reasons, and a sentence
-a person can check. The order of checks matters and is the order in docs/v0.1-plan.md:
-doubt first, then every protection, then activity. A later check never overrides an
-earlier one.
-"""
+"""The cleanup rules"""
 
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -59,12 +52,7 @@ def radarr_tags(facts: MovieFacts) -> list[str]:
 
 
 def date_added(facts: MovieFacts) -> tuple[datetime | None, str]:
-    """Radarr's earliest file import date if any; else when the toolkit first saw it.
-
-    Jellyfin's DateCreated is deliberately not used: it reflects file modification times
-    and is years off for some titles (docs/setup-notes.md). Both sources used here err
-    toward a *later* date, which protects a title for longer: the safe direction.
-    """
+    """Radarr's earliest file import date if any"""
     imports = [r.file_added_at for r in facts.radarr if r.has_file and r.file_added_at]
     if imports:
         return min(imports), "radarr"
@@ -170,7 +158,7 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             + ".",
         )
 
-    # 2. Manual keep or snooze: the toolkit's own rules, or a keep tag set in Radarr.
+    # 2. anything that overrides what this app would say
     active = _active_exclusions(facts, now)
     if active:
         ex = active[0]
@@ -192,8 +180,7 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
                 Category.PROTECTED, ["favorite"], f"Protected: favorited by {len(fans)} user(s)."
             )
 
-    # 4. In progress: a resume position whose last play is inside the window (or undated,
-    # the safe reading). A film paused over a year ago is not being watched (decision 0015).
+    # 4. In progress: a resume position whose last play is inside the window
     if policy.protect_in_progress:
         watching = [
             st.user_name
@@ -209,7 +196,7 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
         if any(st.resume_ticks > 0 for st in facts.states):
             flags.append("stale_resume")
 
-    # 4b. Popular online: likely to be watched later, so keep it (decision 0006).
+    # 4b. Popular online: likely to be watched later, so keep it
     by_votes = (
         policy.popular_min_votes is not None
         and votes is not None
@@ -228,8 +215,7 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             parts.append(f"popularity {popularity:.0f}")
         return finding(Category.PROTECTED, ["popular"], f"Protected: popular ({', '.join(parts)}).")
 
-    # 5. Recently added: a grace period for additions nobody has watched yet. Shorter than
-    # the inactivity window (decision 0015); anything watched is judged by activity below.
+    # 5. grace period for additions
     grace = now - relativedelta(months=policy.unwatched_grace_months)
     if added is not None and added >= grace:
         return finding(
@@ -239,7 +225,7 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             f"{policy.unwatched_grace_months}-month grace period.",
         )
 
-    # 6. Recent activity. Exactly on the cutoff protects; a candidate must be strictly older.
+    # 6. Recent activity.
     if last_at is not None and last_at >= cutoff:
         return finding(
             Category.PROTECTED,
@@ -259,7 +245,7 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             f"Added {_fmt(added)} ({added_source}). {gib:.1f} GiB.",
         )
 
-    # 8. Everything else: last play is older than the cutoff.
+    # 8. Everything else (last play is older than the cutoff.)
     return finding(
         Category.REVIEW_CLEANUP,
         ["inactive"],

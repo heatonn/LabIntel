@@ -14,6 +14,7 @@ The rules apply the "three episodes before it counts" threshold to those numbers
 from collections import defaultdict
 from datetime import datetime
 
+from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -45,9 +46,10 @@ class SeasonUserStateFact(BaseModel):
     last_played_at: datetime | None  # latest across the season's episodes
     undated_plays: int  # played episodes with no LastPlayedDate (a doubt, as for movies)
     is_favorite: bool  # the series is favourited (Jellyfin has no season favourite)
-    # This is the season the user would start next: the lowest one after the highest season
-    # they have watched (at the engagement threshold), or the first season if none.
-    is_next_for_user: bool = False
+    # Actively watching this season: latest play inside the window and at least
+    # `active_min_episodes_played` played (or a resume position, dated inside the window or
+    # undated). Decision 0016.
+    is_active: bool = False
 
 
 class SonarrSeriesFact(BaseModel):
@@ -88,6 +90,10 @@ class SeasonFacts(BaseModel):
     latest_premiere: datetime | None  # latest premiere date among those episodes
     series_first_season: int | None  # lowest non-special season number the series has
     series_last_season: int | None  # highest
+    # The show as a unit (decision 0016): seasons with an actively watching user (specials
+    # included), and the newest season's earliest file import, for the show-level grace.
+    series_active_seasons: list[int] = Field(default_factory=list)
+    series_latest_added: datetime | None = None
     states: list[SeasonUserStateFact]  # in-scope users with any row in the season
     users_checked: list[str]
     users_failed: list[str]
@@ -181,28 +187,24 @@ def load_season_facts(
             if st.last_played_at and (agg["last"] is None or st.last_played_at > agg["last"]):
                 agg["last"] = st.last_played_at
 
-        # Where each user is up to in each series: the highest season they have watched at
-        # the engagement threshold (the policy number, or every episode of a shorter season).
-        season_numbers: dict[int, list[int]] = defaultdict(list)  # series db id -> numbers
-        for sid, num in seasons:
-            if num is not None and num > 0:
-                season_numbers[sid].append(num)
-        highest_watched: dict[tuple[int, int], int] = {}  # (series db id, user db id) -> number
-        for (sid, num), rows in per_user.items():
-            if num is None or num <= 0:
-                continue
-            total = len(episodes.get((sid, num), []))
-            need = max(1, min(policy.season_min_episodes_played, total)) if total else 1
-            for udb, agg in rows.items():
-                if agg["played"] >= need:
-                    key = (sid, udb)
-                    highest_watched[key] = max(highest_watched.get(key, 0), num)
+        # Who is actively watching what (decision 0016): a user's latest play in the season
+        # inside the window with enough episodes played, or a resume position (dated inside
+        # the window, or undated: the safe reading).
+        cutoff = eval_time - relativedelta(months=policy.inactivity_months)
 
-        def next_for(sid: int, udb: int) -> int | None:
-            above = [
-                n for n in season_numbers.get(sid, []) if n > highest_watched.get((sid, udb), 0)
-            ]
-            return min(above) if above else None
+        def is_active(agg: dict) -> bool:
+            last = agg["last"]
+            resume = policy.protect_in_progress and agg["resume"] > 0
+            if last is None:
+                return resume
+            if last < cutoff:
+                return False
+            return resume or agg["played"] >= policy.active_min_episodes_played
+
+        active_by_series: dict[int, set[int]] = defaultdict(set)  # series db id -> numbers
+        for (sid, num), rows in per_user.items():
+            if num is not None and any(is_active(agg) for agg in rows.values()):
+                active_by_series[sid].add(num)
 
         # Sonarr side, keyed the same way through the series match.
         sonarr_by_series: dict[int, SonarrSeries] = {}
@@ -213,10 +215,15 @@ def load_season_facts(
         ).all():
             sonarr_by_series[ss.series_id] = ss
         sonarr_seasons: dict[tuple[int, int], SonarrSeason] = {}
+        latest_added: dict[int, datetime] = {}  # series db id -> newest season's first import
         for ss in sonarr_by_series.values():
             for se in ss.seasons:
                 if se.missing_since is None:
                     sonarr_seasons[(ss.series_id, se.season_number)] = se
+                    if se.files_observed and se.earliest_file_added_at and se.episode_file_count:
+                        prev = latest_added.get(ss.series_id)
+                        if prev is None or se.earliest_file_added_at > prev:
+                            latest_added[ss.series_id] = se.earliest_file_added_at
 
         # The universe: every Jellyfin season, plus Sonarr seasons with files that Jellyfin
         # has no season item for (none on the real server, but the rules should see them).
@@ -269,7 +276,7 @@ def load_season_facts(
                         last_played_at=agg["last"],
                         undated_plays=agg["undated"],
                         is_favorite=udb in fans,
-                        is_next_for_user=num is not None and next_for(sid, udb) == num,
+                        is_active=is_active(agg),
                     )
                 )
             states.sort(key=lambda st: st.user_id)
@@ -288,6 +295,8 @@ def load_season_facts(
                     latest_premiere=max(premieres) if premieres else None,
                     series_first_season=min(numbers) if numbers else None,
                     series_last_season=max(numbers) if numbers else None,
+                    series_active_seasons=sorted(active_by_series.get(sid, set())),
+                    series_latest_added=latest_added.get(sid, series.first_seen_at),
                     states=states,
                     users_checked=sorted(checked),
                     users_failed=sorted(failed),

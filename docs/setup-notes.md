@@ -161,6 +161,17 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
   re-monitored in the first run (added in July, inside the old window) and unmonitored again
   today (past the 3-month grace): the one flip-flop the rule change caused.
 
+## Users' ruling on shows (24 Nov 2026, decision 0016)
+
+- The owner asked the server's users: **keep a season only while someone is actively
+  watching it; otherwise delete the whole show, season 1 included, at once; if someone is
+  watching a season, keep the later ones.** Implemented as the frontier rule: seasons before
+  the earliest active watcher go, that season and later stay. Popularity no longer holds a
+  show (`series_popular_min_votes: null`); favourites are a flag; the grace period is
+  measured from the show's newest download. The owner also shortened the grace to 2 months.
+- Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
+  entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
