@@ -172,6 +172,20 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
   entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
 
+## Leaving Soon collection, first runs (25 Nov 2026, decision 0017)
+
+- `jft collection` ran twice. Two Jellyfin facts learned on the real server: `searchTerm`
+  on a BoxSet query misses the collection (the client now lists every collection and
+  matches the name itself), and a collection's members come back empty unless the query
+  carries a user id (the client now reads them as the first administrator). Because the
+  name search failed, both runs "created" the collection; Jellyfin de-duplicates by name and
+  returned the same id both times, and the second create replaced the contents.
+- Verified read-only afterwards: one collection `538a2772...`, **898 items (606 movies,
+  292 seasons)**, exactly the findings' candidates; the 38 transcoded seasons the first run
+  added are gone.
+- The 212-change season mark of the same day (116 unmonitors, 28 re-monitors, 55 tags on,
+  13 off) was shown but its prompt was not answered; nothing changed in Sonarr.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space

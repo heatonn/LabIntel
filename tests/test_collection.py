@@ -83,7 +83,9 @@ def test_find_collection_learns_the_id_only_for_its_own_name(fake_jellyfin):
     with client() as c:
         assert c.find_collection("Nope") is None
         assert c.find_collection(NAME) == "col-7"  # exact name, not the prefix match
-        assert [i.id for i in c.collection_items("col-7")] == ["m1"]
+        admin = c.admin_user_id()
+        assert admin == "u-admin"
+        assert [i.id for i in c.collection_items("col-7", admin)] == ["m1"]
         c.add_to_collection("col-7", ["m2"])  # allowed now
         assert c.find_collection("Leaving Soon (old)") == "col-8"
         with pytest.raises(ReadOnlyViolation):
@@ -176,7 +178,7 @@ def test_apply_creates_then_reconciles_and_journals(world, fake_jellyfin):
         cid = c.find_collection(NAME)
         assert sorted(fake_jellyfin.collections[cid]["Items"]) == ["m2", "s1-s1", "s1-s2"]
         # Someone watches m2: it leaves the collection on the next run.
-        current = {i.id: i.name for i in c.collection_items(cid)}
+        current = {i.id: i.name for i in c.collection_items(cid, c.admin_user_id())}
         later = {k: v for k, v in wanted.items() if k != "m2"}
         plan2 = plan_collection(name=NAME, collection_id=cid, current=current, desired=later)
         assert [r.item_id for r in plan2.removes] == ["m2"] and plan2.adds == []

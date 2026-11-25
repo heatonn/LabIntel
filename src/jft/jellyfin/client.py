@@ -209,28 +209,46 @@ class JellyfinClient:
 
     def find_collection(self, name: str) -> str | None:
         """The id of the collection called exactly `name`, or None. Remembers it as writable
-        when the client was built for that name."""
-        params = {
-            "includeItemTypes": "BoxSet",
-            "recursive": "true",
-            "searchTerm": name,
-            "enableImages": "false",
-        }
-        page = self._parse(ItemsPage, self._get("/Items", params), "/Items")
-        for item in page.items:
-            if item.name == name:
-                if name == self.writable_collection:
-                    self._collection_ids.add(item.id)
-                return item.id
-        return None
+        when the client was built for that name.
 
-    def collection_items(self, collection_id: str) -> list[MovieItem]:
-        """Every item in a collection (any type), 1,000 per page."""
+        Lists every collection and matches the name itself: Jellyfin's `searchTerm` missed
+        the real server's collection on the first run (decision 0017).
+        """
+        start = 0
+        while True:
+            params = {
+                "includeItemTypes": "BoxSet",
+                "recursive": "true",
+                "enableImages": "false",
+                "startIndex": start,
+                "limit": self.state_page_size,
+            }
+            page = self._parse(ItemsPage, self._get("/Items", params), "/Items")
+            for item in page.items:
+                if item.name == name:
+                    if name == self.writable_collection:
+                        self._collection_ids.add(item.id)
+                    return item.id
+            start += len(page.items)
+            if not page.items or start >= page.total_record_count:
+                return None
+
+    def admin_user_id(self) -> str:
+        """An administrator's id: Jellyfin lists a collection's members only for a user."""
+        for user in self.users():
+            if user.policy.is_administrator:
+                return user.id
+        raise JellyfinError("no administrator user found to read collections with")
+
+    def collection_items(self, collection_id: str, user_id: str) -> list[MovieItem]:
+        """Every item in a collection (any type), as seen by `user_id`, 1,000 per page.
+        Without a user Jellyfin answers with no children at all."""
         found: list[MovieItem] = []
         start = 0
         while True:
             params = {
                 "parentId": collection_id,
+                "userId": user_id,
                 "enableImages": "false",
                 "startIndex": start,
                 "limit": self.state_page_size,

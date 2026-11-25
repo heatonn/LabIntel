@@ -933,7 +933,10 @@ def collection(
         try:
             collection_id = client.find_collection(name)
             current = (
-                {i.id: i.name for i in client.collection_items(collection_id)}
+                {
+                    i.id: i.name
+                    for i in client.collection_items(collection_id, client.admin_user_id())
+                }
                 if collection_id
                 else {}
             )

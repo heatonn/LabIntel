@@ -56,6 +56,15 @@ membership of one named collection**, with the same shape as the Radarr and Sona
 Tests: allowlist near-misses, find/create/add/remove against the fake, plan and apply with
 the journal, the CLI with its prompt. 290 tests.
 
+## Learned on the real server (25 Nov 2026)
+
+`GET /Items?includeItemTypes=BoxSet&searchTerm=` did not return the collection, so
+`find_collection` now pages through every collection and matches the name itself. A
+collection's members are listed only for a user: `collection_items` takes a user id and the
+CLI uses the first administrator. `POST /Collections` with an existing name returns the
+existing collection and replaces its contents, so the two "create" rows in the journal are
+the same collection.
+
 ## Not done
 
 Nothing has been applied under 0016 or 0017 yet; the dry run of 24 November showed 99

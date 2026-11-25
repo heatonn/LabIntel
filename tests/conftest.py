@@ -123,25 +123,24 @@ class FakeJellyfin:
 
     def _items(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
-        if "userId" not in params:  # collection queries carry no user
-            if params.get("includeItemTypes") == "BoxSet":
-                term = params.get("searchTerm", "").lower()
-                found = [
-                    {"Id": cid, "Name": c["Name"], "Type": "BoxSet"}
-                    for cid, c in self.collections.items()
-                    if term in c["Name"].lower()
-                ]
-            else:
-                col = self.collections.get(params.get("parentId", ""))
-                library = self._all_items()
-                found = [
-                    {
-                        "Id": i,
-                        "Name": library.get(i, {}).get("Name", i),
-                        "Type": library.get(i, {}).get("Type", "Movie"),
-                    }
-                    for i in (col["Items"] if col else [])
-                ]
+        if params.get("includeItemTypes") == "BoxSet":  # listing the collections
+            found = [
+                {"Id": cid, "Name": c["Name"], "Type": "BoxSet"}
+                for cid, c in self.collections.items()
+            ]
+            return self._json({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
+        if params.get("parentId") in self.collections:  # a collection's members
+            if "userId" not in params:  # the real server answers with nothing for no user
+                return self._json({"Items": [], "TotalRecordCount": 0, "StartIndex": 0})
+            library = self._all_items()
+            found = [
+                {
+                    "Id": i,
+                    "Name": library.get(i, {}).get("Name", i),
+                    "Type": library.get(i, {}).get("Type", "Movie"),
+                }
+                for i in self.collections[params["parentId"]]["Items"]
+            ]
             return self._json({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
         key = (params["userId"], params["parentId"])
         if key in self.item_failures:
