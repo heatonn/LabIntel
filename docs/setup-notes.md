@@ -197,6 +197,10 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
   and a read-only dry run afterwards found nothing to do. From here the collection is a
   month ahead of the marks: what shows there now is what the next month's marks will find.
 
+- **Series roll-up applied (25 Nov 2026):** wholly leaving shows now appear as the show.
+  The run removed 294 season entries and added 158 show and season entries; the collection
+  holds **857 items** and a read-only dry run afterwards found nothing to do.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
