@@ -192,6 +192,11 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
   S03-S04, SpongeBob S08-S10) and the first whole shows under the users' ruling (The Boys,
   Dexter, House of the Dragon, True Detective, Arcane).
 
+- **Warning band applied (25 Nov 2026):** with `leaving_soon_warning_months: 1` the owner
+  ran `jft collection` again: 95 titles added, 0 failed. The collection holds **993 items**
+  and a read-only dry run afterwards found nothing to do. From here the collection is a
+  month ahead of the marks: what shows there now is what the next month's marks will find.
+
 ## Answers to check on the server (Milestone 1)
 
 - Movie with two versions: does watching one change the other's watch state? If HD is only one watched then 4K can still be removed. For now have half time requirements for 4K movies as they take up much more space
