@@ -183,8 +183,14 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Verified read-only afterwards: one collection `538a2772...`, **898 items (606 movies,
   292 seasons)**, exactly the findings' candidates; the 38 transcoded seasons the first run
   added are gone.
-- The 212-change season mark of the same day (116 unmonitors, 28 re-monitors, 55 tags on,
-  13 off) was shown but its prompt was not answered; nothing changed in Sonarr.
+- **Third season marking run (25 Nov 2026, under 0016 and 0017), owner approved:** 116
+  seasons unmonitored, 28 re-monitored, 55 series tagged `deletion`, 13 tags removed, 0
+  failed. Verified read-only: every season and tag matches its latest journal action.
+  Sonarr now has 333 unmonitored seasons with files and 156 series tagged `deletion`; the
+  toolkit's own standing marks are 274 seasons and 142 series. New in this run: seasons more
+  than one ahead of a watcher (Breaking Bad S04-S05, Game of Thrones S07-S08, Succession
+  S03-S04, SpongeBob S08-S10) and the first whole shows under the users' ruling (The Boys,
+  Dexter, House of the Dragon, True Detective, Arcane).
 
 ## Answers to check on the server (Milestone 1)
 
