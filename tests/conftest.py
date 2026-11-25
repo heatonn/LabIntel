@@ -63,12 +63,51 @@ class FakeJellyfin:
         # (user_id, library_id) -> TotalRecordCount override
         self.reported_totals: dict[tuple[str, str], int] = {}
 
+        # Collections (BoxSets): id -> {"Name", "Items": [item ids]}; writes are recorded.
+        self.collections: dict[str, dict] = {}
+        self.collection_writes: list[tuple[str, str, dict]] = []  # (method, path, params)
+
         router.get("/System/Info").mock(side_effect=lambda r: self._static(r, self.system_info))
         router.get("/Users").mock(side_effect=lambda r: self._static(r, self.users))
         router.get("/Library/VirtualFolders").mock(
             side_effect=lambda r: self._static(r, self.virtual_folders)
         )
         self.items_route = router.get("/Items").mock(side_effect=self._items)
+        router.post("/Collections").mock(side_effect=self._create_collection)
+        router.route(method="POST", path__regex=r"^/Collections/(?P<cid>[\w-]+)/Items$").mock(
+            side_effect=self._collection_items_write
+        )
+        router.route(method="DELETE", path__regex=r"^/Collections/(?P<cid>[\w-]+)/Items$").mock(
+            side_effect=self._collection_items_write
+        )
+
+    def _all_items(self) -> dict[str, dict]:
+        found: dict[str, dict] = {}
+        for items in self.items.values():
+            for i in items:
+                found.setdefault(i["Id"], i)
+        return found
+
+    def _create_collection(self, request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        self.collection_writes.append(("POST", "/Collections", params))
+        cid = f"col-{len(self.collections) + 1}"
+        ids = [i for i in params.get("ids", "").split(",") if i]
+        self.collections[cid] = {"Name": params["name"], "Items": ids}
+        return httpx.Response(200, json={"Id": cid})
+
+    def _collection_items_write(self, request: httpx.Request, cid: str) -> httpx.Response:
+        params = dict(request.url.params)
+        self.collection_writes.append((request.method, request.url.path, params))
+        if cid not in self.collections:
+            return httpx.Response(404)
+        ids = [i for i in params.get("ids", "").split(",") if i]
+        members = self.collections[cid]["Items"]
+        if request.method == "POST":
+            members.extend(i for i in ids if i not in members)
+        else:
+            self.collections[cid]["Items"] = [i for i in members if i not in ids]
+        return httpx.Response(204)
 
     @staticmethod
     def _json(data) -> httpx.Response:
@@ -84,6 +123,26 @@ class FakeJellyfin:
 
     def _items(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
+        if "userId" not in params:  # collection queries carry no user
+            if params.get("includeItemTypes") == "BoxSet":
+                term = params.get("searchTerm", "").lower()
+                found = [
+                    {"Id": cid, "Name": c["Name"], "Type": "BoxSet"}
+                    for cid, c in self.collections.items()
+                    if term in c["Name"].lower()
+                ]
+            else:
+                col = self.collections.get(params.get("parentId", ""))
+                library = self._all_items()
+                found = [
+                    {
+                        "Id": i,
+                        "Name": library.get(i, {}).get("Name", i),
+                        "Type": library.get(i, {}).get("Type", "Movie"),
+                    }
+                    for i in (col["Items"] if col else [])
+                ]
+            return self._json({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
         key = (params["userId"], params["parentId"])
         if key in self.item_failures:
             return httpx.Response(self.item_failures[key])

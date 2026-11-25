@@ -268,10 +268,13 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             Category.PROTECTED, ["popular"], f"Protected: popular series ({ss.votes:,} votes)."
         )
 
-    # 5. Who is actively watching the show, and where. The first season someone is on is
-    # the frontier: that season and everything after it stay; everything before it goes.
+    # 5. Who is actively watching the show, and where. Each watcher keeps the season they
+    # are on and the next `seasons_kept_ahead`; Jellyseerr re-requests the one after as they
+    # finish. Everything before the earliest watcher, and everything further ahead, goes.
     active = facts.series_active_seasons
-    frontier = min((n for n in active if n > 0), default=None)
+    numbered = [n for n in active if n > 0]
+    frontier = min(numbered, default=None)
+    ahead = policy.seasons_kept_ahead
     if num in active and num != 0:
         st = max(
             active_users,
@@ -283,30 +286,37 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             ["watching"],
             f"Protected: {len(active_users)} user(s) actively watching this season{when}.",
         )
-    if frontier is not None and (num == 0 or num > frontier):
-        what = "specials" if num == 0 else "a later season"
+    if num == 0 and active:
         return finding(
             Category.PROTECTED,
             ["show_watched"],
-            f"Protected: someone is actively watching S{frontier:02d} of this show; "
-            f"{what} is kept for them.",
+            "Protected: specials of a show someone is watching.",
         )
-    if num == 0 and active:  # specials of a show someone is watching (specials only)
+    keeper = next((a for a in numbered if a < num <= a + ahead), None) if num else None
+    if keeper is not None:
         return finding(
-            Category.PROTECTED, ["show_watched"], "Protected: someone is watching this show."
+            Category.PROTECTED,
+            ["show_watched"],
+            f"Protected: someone is actively watching S{keeper:02d}; this is one of the "
+            f"{ahead} season(s) kept ahead of them.",
         )
 
     # 6. Candidates. The category says whether anyone ever watched the season; the reason
     # says why the show, or this part of it, is going.
     gib = size / GIB
     tail = f"Added {_fmt(added)} ({added_source}). {files} files, {gib:.1f} GiB."
-    behind = frontier is not None  # watchers exist, all past this season
+    behind = frontier is not None and num < frontier  # watchers exist, all past this season
+    beyond = frontier is not None and not behind  # further ahead than any watcher needs
     if not engaged_users:
-        why = (
-            f"the only watcher(s) are past it (on S{frontier:02d})"
-            if behind
-            else f"no one is actively watching any season of this show (since {_fmt(cutoff)})"
-        )
+        if behind:
+            why = f"the only watcher(s) are past it (on S{frontier:02d})"
+        elif beyond:
+            why = (
+                f"it is more than {ahead} season(s) ahead of every watcher "
+                "(Jellyseerr re-requests it when they get there)"
+            )
+        else:
+            why = f"no one is actively watching any season of this show (since {_fmt(cutoff)})"
         if sampled_users:
             return finding(
                 Category.NEVER_PLAYED,
@@ -326,6 +336,14 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             f"Everyone watching this show is past this season (on S{frontier:02d}). "
             f"Last played {_fmt(last_at)} by {last_by}; {len(engaged_users)} user(s) watched it. "
             f"{tail}",
+        )
+    if beyond:
+        return finding(
+            Category.REVIEW_CLEANUP,
+            ["beyond_watchers"],
+            f"More than {ahead} season(s) ahead of every watcher; Jellyseerr re-requests it "
+            f"when they get there. Last played {_fmt(last_at)} by {last_by}; "
+            f"{len(engaged_users)} user(s) watched it. {tail}",
         )
     return finding(
         Category.REVIEW_CLEANUP,

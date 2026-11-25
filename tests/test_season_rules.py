@@ -148,9 +148,9 @@ def test_seasons_after_the_watcher_are_kept_and_seasons_before_are_candidates():
     active = dict(series_active_seasons=[2])
     later = run(facts(**active, season_number=3))
     assert later.category is Category.PROTECTED and later.reasons == ["show_watched"]
-    assert "watching S02" in later.explanation and "a later season is kept" in later.explanation
+    assert "watching S02" in later.explanation and "kept ahead of them" in later.explanation
     specials = run(facts(**active, season_number=0))
-    assert specials.reasons == ["show_watched"] and "specials is kept" in specials.explanation
+    assert specials.reasons == ["show_watched"] and "specials" in specials.explanation
     before_never = run(facts(**active, season_number=1))
     assert before_never.category is Category.NEVER_PLAYED
     assert "past it (on S02)" in before_never.explanation
@@ -159,9 +159,27 @@ def test_seasons_after_the_watcher_are_kept_and_seasons_before_are_candidates():
     assert before_watched.reasons == ["behind_watchers"] and "on S02" in before_watched.explanation
 
 
-def test_two_watchers_the_earliest_sets_the_frontier():
-    f = run(facts(series_active_seasons=[1, 3], season_number=2))
-    assert f.reasons == ["show_watched"] and "watching S01" in f.explanation
+def test_only_the_next_seasons_kept_ahead_stay():
+    """On S2 of a five-season show with seasons_kept_ahead 1: S2 and S3 stay, S4 and S5 go."""
+    five = dict(series_last_season=5, series_active_seasons=[2])
+    assert run(facts(**five, season_number=3)).reasons == ["show_watched"]
+    s4 = run(facts(**five, season_number=4))
+    assert s4.category is Category.NEVER_PLAYED and "more than 1 season(s) ahead" in s4.explanation
+    s5 = run(facts(**five, season_number=5, states=[watched("u1", LONG_AGO)]))
+    assert s5.category is Category.REVIEW_CLEANUP and s5.reasons == ["beyond_watchers"]
+    two_ahead = run(facts(**five, season_number=4), policy(seasons_kept_ahead=2))
+    assert (
+        two_ahead.reasons == ["show_watched"] and "2 season(s) kept ahead" in two_ahead.explanation
+    )
+    none_ahead = run(facts(**five, season_number=3), policy(seasons_kept_ahead=0))
+    assert none_ahead.category is Category.NEVER_PLAYED
+
+
+def test_two_watchers_each_keep_their_next_season_and_the_gap_goes():
+    six = dict(series_last_season=6, series_active_seasons=[1, 5])
+    assert run(facts(**six, season_number=2)).reasons == ["show_watched"]
+    assert run(facts(**six, season_number=3)).category is Category.NEVER_PLAYED  # the gap
+    assert run(facts(**six, season_number=6)).reasons == ["show_watched"]
 
 
 def test_specials_follow_the_show():

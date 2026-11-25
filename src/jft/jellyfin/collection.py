@@ -1,0 +1,168 @@
+"""Keep a Jellyfin collection in step with the current candidates (decision 0017).
+
+The owner asked for a "Leaving Soon" collection so the server's users can see what is on
+its way out. The collection mirrors the findings: every movie and every season whose
+category is never_played or review_cleanup is in it, nothing else is. Each `jft collection`
+run computes the items that should be in it and the items that are, then adds and removes
+the difference, after one confirmation. Collection membership is metadata in Jellyfin;
+nothing here touches a file, a library item or anyone's watch state.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from jft import __version__
+from jft.db.schema import JellyfinCollectionAction
+from jft.db.store import Store
+from jft.jellyfin.client import JellyfinClient, JellyfinError
+from jft.rules import Category, Finding
+from jft.season_rules import SeasonFinding
+
+CANDIDATE = {Category.NEVER_PLAYED, Category.REVIEW_CLEANUP}
+
+
+@dataclass(frozen=True)
+class ItemRef:
+    item_id: str
+    title: str
+    kind: str  # movie / season
+
+
+@dataclass
+class CollectionPlan:
+    name: str
+    collection_id: str | None  # None: the collection does not exist yet
+    adds: list[ItemRef] = field(default_factory=list)
+    removes: list[ItemRef] = field(default_factory=list)
+    unchanged: int = 0
+
+    @property
+    def empty(self) -> bool:
+        return not self.adds and not self.removes and self.collection_id is not None
+
+    @property
+    def changes(self) -> int:
+        return len(self.adds) + len(self.removes) + (0 if self.collection_id else 1)
+
+
+def desired_items(movies: list[Finding], seasons: list[SeasonFinding]) -> dict[str, ItemRef]:
+    """Jellyfin item id -> ref for every current candidate that Jellyfin knows."""
+    wanted: dict[str, ItemRef] = {}
+    for f in movies:
+        if f.category in CANDIDATE:
+            title = f"{f.title} ({f.year})" if f.year else f.title
+            wanted[f.jellyfin_item_id] = ItemRef(f.jellyfin_item_id, title, "movie")
+    for f in seasons:
+        if f.category in CANDIDATE and f.season_jellyfin_id:
+            wanted[f.season_jellyfin_id] = ItemRef(f.season_jellyfin_id, f.label, "season")
+    return wanted
+
+
+def plan_collection(
+    *,
+    name: str,
+    collection_id: str | None,
+    current: dict[str, str],  # item id -> name, as the collection holds them now
+    desired: dict[str, ItemRef],
+) -> CollectionPlan:
+    plan = CollectionPlan(name=name, collection_id=collection_id)
+    for item_id, ref in desired.items():
+        if item_id in current:
+            plan.unchanged += 1
+        else:
+            plan.adds.append(ref)
+    for item_id, title in current.items():
+        if item_id not in desired:
+            plan.removes.append(ItemRef(item_id, title, "item"))
+    plan.adds.sort(key=lambda r: (r.kind, r.title))
+    plan.removes.sort(key=lambda r: r.title)
+    return plan
+
+
+def describe(plan: CollectionPlan) -> list[str]:
+    lines: list[str] = []
+    if plan.collection_id is None:
+        lines.append(f"Create the collection '{plan.name}' in Jellyfin.")
+    if plan.adds:
+        lines.append(f"Add {len(plan.adds)} item(s) to '{plan.name}':")
+        lines.extend(f"+ [{r.kind}] {r.title}" for r in plan.adds)
+    if plan.removes:
+        lines.append(f"Remove {len(plan.removes)} item(s) that are no longer candidates:")
+        lines.extend(f"- {r.title}" for r in plan.removes)
+    if plan.unchanged:
+        lines.append(f"{plan.unchanged} item(s) already in the collection stay.")
+    if plan.empty:
+        lines.append(f"Nothing to do: '{plan.name}' already matches the findings.")
+    return lines
+
+
+@dataclass
+class ApplyResult:
+    created: bool = False
+    added: int = 0
+    removed: int = 0
+    failed: int = 0
+
+
+def apply_plan(
+    plan: CollectionPlan, client: JellyfinClient, store: Store, scan_id: int | None
+) -> ApplyResult:
+    now = datetime.now(UTC)
+    result = ApplyResult()
+    actions: list[JellyfinCollectionAction] = []
+    collection_id = plan.collection_id
+
+    def journal(ref: ItemRef | None, action: str, ok: bool, error: str | None) -> None:
+        actions.append(
+            JellyfinCollectionAction(
+                created_at=now,
+                scan_id=scan_id,
+                collection_id=collection_id or "",
+                collection_name=plan.name,
+                item_id=ref.item_id if ref else None,
+                title=ref.title if ref else plan.name,
+                kind=ref.kind if ref else "collection",
+                action=action,
+                toolkit_version=__version__,
+                ok=ok,
+                error=error,
+            )
+        )
+
+    adds = list(plan.adds)
+    if collection_id is None:
+        try:
+            collection_id = client.create_collection(plan.name, [r.item_id for r in adds])
+            result.created = True
+            result.added = len(adds)
+            journal(None, "create", True, None)
+            for r in adds:
+                journal(r, "add", True, None)
+            adds = []
+        except JellyfinError as e:
+            journal(None, "create", False, str(e))
+            for r in adds:
+                journal(r, "add", False, str(e))
+            result.failed += 1 + len(adds)
+            store.add_collection_actions(actions)
+            return result
+
+    for action, refs in (("add", adds), ("remove", list(plan.removes))):
+        if not refs:
+            continue
+        try:
+            ids = [r.item_id for r in refs]
+            if action == "add":
+                client.add_to_collection(collection_id, ids)
+                result.added += len(refs)
+            else:
+                client.remove_from_collection(collection_id, ids)
+                result.removed += len(refs)
+            error = None
+        except JellyfinError as e:
+            error = str(e)
+            result.failed += len(refs)
+        for r in refs:
+            journal(r, action, error is None, error)
+    store.add_collection_actions(actions)
+    return result

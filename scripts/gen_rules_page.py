@@ -8,7 +8,7 @@ import html
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "cleanup-rules.html"
-AS_OF = "24 November 2026 (scan 9, decision 0016)"
+AS_OF = "25 November 2026 (decisions 0016 and 0017)"
 
 # (lines of rule text, outcome, knob text or None)
 MOVIES = [
@@ -87,11 +87,11 @@ SEASONS = [
     ),
     (
         [
-            "Someone is actively watching an earlier season:",
-            "this later season (or specials) is kept for them",
+            "Within the seasons kept ahead of a watcher",
+            "(on S2 with 1 ahead: S3 stays), or specials",
         ],
         "protected",
-        "the frontier is the earliest active season",
+        "seasons_kept_ahead 1",
     ),
     (
         [
@@ -102,7 +102,10 @@ SEASONS = [
         "season_min_episodes_played 3",
     ),
     (
-        ["Otherwise: watched once, but the show is idle,", "or every watcher is past this season"],
+        [
+            "Otherwise: watched once, but the show is idle, every",
+            "watcher is past it, or it is too far ahead of them",
+        ],
         "review",
         None,
     ),
@@ -227,6 +230,18 @@ KNOBS = [
         "3",
         "Seasons",
         "Episodes a user must have played for a season to count as watched in its history, or all of a shorter one.",
+    ),
+    (
+        "seasons_kept_ahead",
+        "1",
+        "Seasons",
+        "Seasons kept after the one a watcher is on. On S2 with 1: S2 and S3 stay, S4 and later go; Jellyseerr re-requests them.",
+    ),
+    (
+        "jellyfin_leaving_soon_collection",
+        "Leaving Soon",
+        "Both",
+        "The Jellyfin collection jft collection keeps in step with the candidates; null disables it.",
     ),
     ("large_season_gib", "50", "Seasons", "Flags transcode candidates; changes no verdict."),
     (
@@ -376,10 +391,10 @@ td:nth-child(2) {{ font-family: var(--font-mono); font-variant-numeric: tabular-
 <body>
 <main>
 <h1>Cleanup Rules</h1>
-<p class="lede">Policy as of {AS_OF}. Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on; nothing is ever deleted by the toolkit.</p>
+<p class="lede">Policy as of {AS_OF}. Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on and that <code>jft collection</code> puts in the Leaving Soon collection; nothing is ever deleted by the toolkit.</p>
 
 <div class="ideas">
-  <div class="idea"><b>Shows are judged as a whole</b><p>A season is kept only while someone is actively watching it. If nobody is, the whole show goes at once, season 1 and specials included. If someone is on season N, that season and every later one stay, and the seasons they are past go.</p></div>
+  <div class="idea"><b>Shows are judged as a whole</b><p>A season is kept only while someone is actively watching it. If nobody is, the whole show goes at once, season 1 and specials included. If someone is on season N, that season and the next one stay; the seasons they are past, and the ones further ahead, go. Jellyseerr re-requests the next season as they finish.</p></div>
   <div class="idea"><b>Actively watching versus watched</b><p>Actively watching is a play inside the 4-month window (one episode is enough by default) or a resume position. Watched, for the history that tells never played from review cleanup, takes 3 episodes; fewer is sampling.</p></div>
   <div class="idea"><b>Dates come from Radarr and Sonarr</b><p>"Added" is the import date on the download server, never Jellyfin's DateCreated, which is a file timestamp. For a show the grace period runs from its newest download and holds every season.</p></div>
 </div>

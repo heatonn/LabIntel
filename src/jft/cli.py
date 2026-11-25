@@ -13,6 +13,7 @@ from jft.config import Policy, RadarrSettings, Settings, SonarrSettings, load_po
 from jft.db.schema import ExclusionKind
 from jft.db.store import Store
 from jft.facts import load_facts
+from jft.jellyfin import collection as jf_collection
 from jft.jellyfin.client import JellyfinClient, JellyfinError
 from jft.radarr.client import RadarrClient, RadarrError
 from jft.radarr.fetch import fetch_radarr
@@ -79,12 +80,17 @@ def _policy(path: Path) -> Policy:
         raise typer.Exit(2) from None
 
 
-def _client() -> JellyfinClient:
+def _client(writable_collection: str | None = None) -> JellyfinClient:
+    """GET-only unless `writable_collection` names the one collection it may change."""
     settings = Settings()
     if settings.url is None or settings.api_key is None:
         typer.echo("JELLYFIN_URL and JELLYFIN_API_KEY must be set (see .env.example).", err=True)
         raise typer.Exit(2)
-    return JellyfinClient(str(settings.url), settings.api_key.get_secret_value())
+    return JellyfinClient(
+        str(settings.url),
+        settings.api_key.get_secret_value(),
+        writable_collection=writable_collection,
+    )
 
 
 def _radarr_clients(writable_tags: set[str] | None = None) -> list[RadarrClient]:
@@ -875,6 +881,81 @@ def unmark(
         for c in clients:
             c.close()
     typer.echo(f"Radarr:    {result.removed} tag(s) removed, {result.failed} failed")
+    if result.failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def collection(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the plan; change nothing.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt.")] = False,
+    log: Annotated[
+        bool, typer.Option("--log", help="Show the journal of collection changes instead.")
+    ] = False,
+    limit: Annotated[int, typer.Option(help="How many journal rows to show with --log.")] = 30,
+    db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
+    policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
+) -> None:
+    """Keep the Leaving Soon collection in Jellyfin in step with the current candidates.
+
+    The toolkit's only Jellyfin write: collection membership, after one confirmation.
+    Every movie and season the rules make a candidate goes in; everything else comes out.
+    """
+    store = _open_store(db)
+    if log:
+        rows = store.collection_actions(limit)
+        if not rows:
+            typer.echo("No collection changes recorded.")
+            return
+        for a in rows:
+            status = "ok" if a.ok else f"FAILED: {a.error}"
+            typer.echo(
+                f"{a.created_at.isoformat(timespec='minutes')}  {a.action:<7} "
+                f"[{a.kind}] {a.title}  {status}"
+            )
+        return
+    loaded = _policy(policy)
+    name = loaded.jellyfin_leaving_soon_collection
+    if not name:
+        typer.echo("jellyfin_leaving_soon_collection is null in the policy; nothing to do.")
+        raise typer.Exit(2)
+    _, ctx, movie_findings = _evaluate(db, policy, store)
+    _require_fresh_scan(ctx, loaded)
+    season_findings = []
+    sctx, sfacts = load_season_facts(store, loaded, datetime.now(UTC))
+    if sctx.scan_id is not None:
+        season_findings = evaluate_seasons(sfacts, sctx, loaded)
+    desired = jf_collection.desired_items(movie_findings, season_findings)
+
+    with _client(writable_collection=name) as client:
+        try:
+            collection_id = client.find_collection(name)
+            current = (
+                {i.id: i.name for i in client.collection_items(collection_id)}
+                if collection_id
+                else {}
+            )
+        except JellyfinError as e:
+            typer.echo(f"Jellyfin: {e}", err=True)
+            raise typer.Exit(1) from None
+        plan = jf_collection.plan_collection(
+            name=name, collection_id=collection_id, current=current, desired=desired
+        )
+        lines = jf_collection.describe(plan)
+        if dry_run or plan.empty:
+            for line in lines:
+                typer.echo(line)
+            if dry_run and not plan.empty:
+                typer.echo("Dry run: nothing changed.", err=True)
+            return
+        _confirm(lines, plan.changes, yes, where="Jellyfin")
+        result = jf_collection.apply_plan(plan, client, store, ctx.scan_id)
+    typer.echo(
+        f"Jellyfin:  '{name}'{' created, ' if result.created else ': '}{result.added} item(s) "
+        f"added, {result.removed} removed, {result.failed} failed; journalled in {db}"
+    )
     if result.failed:
         raise typer.Exit(1)
 

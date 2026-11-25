@@ -25,6 +25,7 @@ from jft.db.schema import (
     Episode,
     Exclusion,
     ExclusionKind,
+    JellyfinCollectionAction,
     Library,
     MediaSource,
     Movie,
@@ -966,6 +967,21 @@ class Store:
             if row is not None:
                 row.tags = list(tags)
                 s.commit()
+
+    # -- Jellyfin collection journal (decision 0017) -------------------------------------
+
+    def add_collection_actions(self, actions: list[JellyfinCollectionAction]) -> None:
+        with self.session() as s:
+            s.add_all(actions)
+            s.commit()
+
+    def collection_actions(self, limit: int = 50) -> list[JellyfinCollectionAction]:
+        with self.session() as s:
+            return s.scalars(
+                select(JellyfinCollectionAction)
+                .order_by(JellyfinCollectionAction.id.desc())
+                .limit(limit)
+            ).all()
 
     # -- lookup --------------------------------------------------------------------------
 

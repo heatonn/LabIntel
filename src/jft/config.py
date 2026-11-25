@@ -92,7 +92,13 @@ class Policy(BaseModel):
     # `active_min_episodes_played` of its episodes, or have a resume position in it.
     season_min_episodes_played: int = Field(default=3, ge=1)
     active_min_episodes_played: int = Field(default=1, ge=1)
+    # Seasons kept ahead of a watcher: on S2 with 1, S2 and S3 stay and S4+ go; Jellyseerr
+    # re-requests the next one as they finish (owner, 24 Nov 2026).
+    seasons_kept_ahead: int = Field(default=1, ge=0)
     large_season_gib: float | None = Field(default=50.0, ge=0)
+    # A Jellyfin collection that mirrors the current candidates, for the users to see what
+    # is leaving (decision 0017). null disables `jft collection`.
+    jellyfin_leaving_soon_collection: str | None = "Leaving Soon"
     # Sonarr reports IMDb-scale vote counts (median 28k on this server, Breaking Bad 2.7M),
     # so series have their own popularity threshold. Off by default since 0016: a show nobody
     # is watching goes however popular it is; set a number to bring the hold back.

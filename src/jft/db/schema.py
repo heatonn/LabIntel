@@ -472,6 +472,27 @@ class SonarrSeasonAction(Base):
     error: Mapped[str | None] = mapped_column(String)
 
 
+class JellyfinCollectionAction(Base):
+    """Journal of every change the toolkit made to the Leaving Soon collection in Jellyfin
+    (revision 0007, decision 0017). Collection membership only; never a file, never a
+    library item. `action` is create / add / remove."""
+
+    __tablename__ = "jellyfin_collection_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    scan_id: Mapped[int | None] = mapped_column(ForeignKey("scan_runs.id"))
+    collection_id: Mapped[str] = mapped_column(String, index=True)
+    collection_name: Mapped[str] = mapped_column(String)
+    item_id: Mapped[str | None] = mapped_column(String, index=True)  # None for create
+    title: Mapped[str] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(String)  # movie / season / collection
+    action: Mapped[str] = mapped_column(String)
+    toolkit_version: Mapped[str] = mapped_column(String)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(String)
+
+
 class SeasonExclusion(Base):
     """A manual keep rule or snooze on one season (revision 0006). Toolkit state only."""
 

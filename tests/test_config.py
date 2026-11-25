@@ -16,6 +16,8 @@ def test_repo_policy_file_loads():
     assert policy.inactivity_months == 4 and policy.unwatched_grace_months == 2
     assert policy.popular_min_votes == 13_400 and policy.series_popular_min_votes is None
     assert policy.active_min_episodes_played == 1 and policy.season_min_episodes_played == 3
+    assert policy.seasons_kept_ahead == 1
+    assert policy.jellyfin_leaving_soon_collection == "Leaving Soon"
     assert policy.user_scope == "all"
 
 
