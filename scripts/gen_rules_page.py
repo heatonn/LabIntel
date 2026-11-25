@@ -241,7 +241,13 @@ KNOBS = [
         "jellyfin_leaving_soon_collection",
         "Leaving Soon",
         "Both",
-        "The Jellyfin collection jft collection keeps in step with the candidates; null disables it.",
+        "The Jellyfin collection jft collection fills with what is about to leave; null disables it.",
+    ),
+    (
+        "leaving_soon_warning_months",
+        "1",
+        "Both",
+        "How far ahead of the marks the collection runs: every window is shortened by this, so a title shows up a month before it becomes a candidate.",
     ),
     ("large_season_gib", "50", "Seasons", "Flags transcode candidates; changes no verdict."),
     (
@@ -391,7 +397,7 @@ td:nth-child(2) {{ font-family: var(--font-mono); font-variant-numeric: tabular-
 <body>
 <main>
 <h1>Cleanup Rules</h1>
-<p class="lede">Policy as of {AS_OF}. Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on and that <code>jft collection</code> puts in the Leaving Soon collection; nothing is ever deleted by the toolkit.</p>
+<p class="lede">Policy as of {AS_OF}. Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on. The Leaving Soon collection runs a month ahead: <code>jft collection</code> judges with every window one month shorter, so a title appears there a month before it becomes a candidate. Nothing is ever deleted by the toolkit.</p>
 
 <div class="ideas">
   <div class="idea"><b>Shows are judged as a whole</b><p>A season is kept only while someone is actively watching it. If nobody is, the whole show goes at once, season 1 and specials included. If someone is on season N, that season and the next one stay; the seasons they are past, and the ones further ahead, go. Jellyseerr re-requests the next season as they finish.</p></div>

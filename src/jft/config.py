@@ -96,9 +96,12 @@ class Policy(BaseModel):
     # re-requests the next one as they finish (owner, 24 Nov 2026).
     seasons_kept_ahead: int = Field(default=1, ge=0)
     large_season_gib: float | None = Field(default=50.0, ge=0)
-    # A Jellyfin collection that mirrors the current candidates, for the users to see what
-    # is leaving (decision 0017). null disables `jft collection`.
+    # A Jellyfin collection the users can browse, for what is about to leave (decision 0017).
+    # null disables `jft collection`. The collection runs this many months ahead of the
+    # marks: every window is shortened by it, so a title appears there a month before the
+    # rules make it a candidate, and people get that month to watch it (owner, 25 Nov 2026).
     jellyfin_leaving_soon_collection: str | None = "Leaving Soon"
+    leaving_soon_warning_months: int = Field(default=1, ge=0)
     # Sonarr reports IMDb-scale vote counts (median 28k on this server, Breaking Bad 2.7M),
     # so series have their own popularity threshold. Off by default since 0016: a show nobody
     # is watching goes however popular it is; set a number to bring the hold back.

@@ -22,6 +22,20 @@ from jft.season_rules import SeasonFinding
 CANDIDATE = {Category.NEVER_PLAYED, Category.REVIEW_CLEANUP}
 
 
+def warning_policy(policy: Policy) -> Policy:
+    """The policy the collection is judged with: every window shortened by
+    `leaving_soon_warning_months`, so the collection shows what the marks will find that
+    many months from now. Windows never drop below one month."""
+    w = policy.leaving_soon_warning_months
+    return policy.model_copy(
+        update={
+            "inactivity_months": max(1, policy.inactivity_months - w),
+            "uhd_inactivity_months": max(1, policy.uhd_inactivity_months - w),
+            "unwatched_grace_months": max(1, policy.unwatched_grace_months - w),
+        }
+    )
+
+
 @dataclass(frozen=True)
 class ItemRef:
     item_id: str

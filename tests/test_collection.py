@@ -1,5 +1,6 @@
 """Decision 0017: the Leaving Soon collection in Jellyfin, the toolkit's only Jellyfin write."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -23,7 +24,13 @@ from jft.db.store import Store
 from jft.facts import load_facts
 from jft.http import ReadOnlyViolation
 from jft.jellyfin.client import JellyfinClient
-from jft.jellyfin.collection import apply_plan, describe, desired_items, plan_collection
+from jft.jellyfin.collection import (
+    apply_plan,
+    describe,
+    desired_items,
+    plan_collection,
+    warning_policy,
+)
 from jft.rules import evaluate_all
 from jft.scan import fetch_snapshot
 from jft.season_facts import load_season_facts
@@ -90,6 +97,19 @@ def test_find_collection_learns_the_id_only_for_its_own_name(fake_jellyfin):
         assert c.find_collection("Leaving Soon (old)") == "col-8"
         with pytest.raises(ReadOnlyViolation):
             c.add_to_collection("col-8", ["m2"])  # found, but not the writable name
+
+
+def test_warning_policy_shortens_every_window_but_never_below_a_month():
+    p = Policy(
+        policy_version=1, inactivity_months=4, uhd_inactivity_months=3, unwatched_grace_months=2
+    )
+    w = warning_policy(p)
+    assert (w.inactivity_months, w.uhd_inactivity_months, w.unwatched_grace_months) == (3, 2, 1)
+    assert w.max_evidence_age_hours == p.max_evidence_age_hours  # everything else untouched
+    big = warning_policy(p.model_copy(update={"leaving_soon_warning_months": 6}))
+    assert (big.inactivity_months, big.unwatched_grace_months) == (1, 1)
+    off = warning_policy(p.model_copy(update={"leaving_soon_warning_months": 0}))
+    assert off.model_dump() == {**p.model_dump(), "leaving_soon_warning_months": 0}
 
 
 # -- the plan ----------------------------------------------------------------------------------
@@ -239,6 +259,43 @@ def test_collection_dry_run_then_apply_then_log(cli_world, fake_jellyfin):
     assert again.exit_code == 0 and "Nothing to do" in again.output
     log = runner.invoke(app, ["collection", "--log", "--db", str(cli_world)])
     assert "create" in log.output and "[season] Show s1 S01" in log.output
+
+
+def test_collection_warns_a_month_before_the_marks(cli_world, fake_jellyfin, tmp_path):
+    """m2 was last played five months ago: still inside the 6-month window for the marks,
+    but inside the collection's 5-month warning band."""
+    from datetime import timedelta
+
+    from dateutil.relativedelta import relativedelta
+
+    five_months = datetime.now(UTC) - relativedelta(months=5) - timedelta(days=2)
+    for lib in (("u-admin", "lib-movies"), ("u-family", "lib-movies")):
+        for item in fake_jellyfin.items[lib]:
+            if item["Id"] == "m2":
+                item["UserData"].update(
+                    Played=True,
+                    PlayCount=1,
+                    LastPlayedDate=five_months.strftime("%Y-%m-%dT%H:%M:%S.0000000Z"),
+                )
+    assert runner.invoke(app, ["scan", "--db", str(cli_world)]).exit_code == 0
+    with Store(cli_world).session() as s:
+        for m in s.scalars(select(Movie)).all():
+            m.first_seen_at = datetime(2020, 1, 1, tzinfo=UTC)
+        s.commit()
+    report = runner.invoke(app, ["report", "--db", str(cli_world), "--format", "json"])
+    rows = {r["jellyfin_item_id"]: r for r in json.loads(report.stdout)["findings"]}
+    assert rows["m2"]["category"] == "protected" and rows["m2"]["reasons"] == "recent_activity"
+    dry = runner.invoke(app, ["collection", "--dry-run", "--db", str(cli_world)])
+    assert dry.exit_code == 0, dry.output
+    assert "Judged 1 month(s) ahead of the marks (5-month window" in dry.output
+    assert "+ [movie] Movie m2" in dry.output
+    (tmp_path / "policy.yaml").write_text(
+        "policy_version: 1\nlibraries: [Movies, Shows]\nunwatched_grace_months: 1\n"
+        "leaving_soon_warning_months: 0\n",
+        encoding="utf-8",
+    )
+    exact = runner.invoke(app, ["collection", "--dry-run", "--db", str(cli_world)])
+    assert "+ [movie] Movie m2" not in exact.output and "Judged" not in exact.output
 
 
 def test_collection_disabled_by_policy(cli_world, tmp_path):

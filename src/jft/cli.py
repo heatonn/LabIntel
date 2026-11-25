@@ -366,7 +366,11 @@ def _open_store(db: Path) -> Store:
 
 def _evaluate(db: Path, policy: Path, store: Store | None = None):
     loaded = _policy(policy)
-    store = store or _open_store(db)
+    return _evaluate_with(db, loaded, store or _open_store(db))
+
+
+def _evaluate_with(db: Path, loaded: Policy, store: Store):
+    """The movie findings under a policy object (the collection judges with a shortened one)."""
     now = datetime.now(UTC)
     ctx, facts = load_facts(store, loaded, now)
     if ctx.scan_id is None:
@@ -921,13 +925,23 @@ def collection(
     if not name:
         typer.echo("jellyfin_leaving_soon_collection is null in the policy; nothing to do.")
         raise typer.Exit(2)
-    _, ctx, movie_findings = _evaluate(db, policy, store)
+    # The collection is a warning: judged with every window shortened, so it shows what the
+    # marks will find `leaving_soon_warning_months` from now.
+    ahead = jf_collection.warning_policy(loaded)
+    _, ctx, movie_findings = _evaluate_with(db, ahead, store)
     _require_fresh_scan(ctx, loaded)
     season_findings = []
-    sctx, sfacts = load_season_facts(store, loaded, datetime.now(UTC))
+    sctx, sfacts = load_season_facts(store, ahead, datetime.now(UTC))
     if sctx.scan_id is not None:
-        season_findings = evaluate_seasons(sfacts, sctx, loaded)
-    desired = jf_collection.desired_items(movie_findings, season_findings, loaded)
+        season_findings = evaluate_seasons(sfacts, sctx, ahead)
+    desired = jf_collection.desired_items(movie_findings, season_findings, ahead)
+    if loaded.leaving_soon_warning_months:
+        typer.echo(
+            f"Judged {loaded.leaving_soon_warning_months} month(s) ahead of the marks "
+            f"({ahead.inactivity_months}-month window, "
+            f"{ahead.unwatched_grace_months}-month grace).",
+            err=True,
+        )
 
     with _client(writable_collection=name) as client:
         try:

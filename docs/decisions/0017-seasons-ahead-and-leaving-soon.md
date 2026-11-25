@@ -56,6 +56,21 @@ membership of one named collection**, with the same shape as the Radarr and Sona
 Tests: allowlist near-misses, find/create/add/remove against the fake, plan and apply with
 the journal, the CLI with its prompt. 290 tests.
 
+## The collection is a warning, a month ahead (owner, 25 Nov 2026)
+
+"Move the Leaving Soon criteria to a month before it leaves, gives people a month to watch
+stuff." So the collection no longer mirrors today's candidates; it shows what the marks
+will find `leaving_soon_warning_months` (1) from now. `warning_policy` shortens every
+window by that much (`inactivity_months` 4 to 3, `uhd_inactivity_months` 3 to 2,
+`unwatched_grace_months` 2 to 1, never below one month) and `jft collection` evaluates both
+rule sets with that policy, facts included, since a season's "actively watching" depends on
+the window. The marks keep the real windows. Set the key to 0 to get the mirror back.
+
+| Decision | Instead of | Why |
+|---|---|---|
+| Shorten the windows, re-run the rules | A separate "expires in" date per item | Every rule that has a date in it moves together, including the frontier logic for shows, and nothing is special-cased. A title in the collection is exactly one the rules would mark a month from now. |
+| Windows clamp at one month | Allowing zero | A zero window would make everything not played *today* a candidate; one month is the smallest band that still means "about to". |
+
 ## Learned on the real server (25 Nov 2026)
 
 `GET /Items?includeItemTypes=BoxSet&searchTerm=` did not return the collection, so
