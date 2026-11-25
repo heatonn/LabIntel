@@ -31,7 +31,7 @@ from jft.jellyfin.collection import (
     plan_collection,
     warning_policy,
 )
-from jft.rules import evaluate_all
+from jft.rules import Category, evaluate_all
 from jft.scan import fetch_snapshot
 from jft.season_facts import load_season_facts
 from jft.season_rules import evaluate_seasons
@@ -160,13 +160,31 @@ def test_desired_items_skip_transcoded_series_like_marking_does(world):
 def test_desired_items_are_the_candidates_of_both_rule_sets(world):
     movies, seasons = findings_for(world)
     wanted = desired_items(movies, seasons, Policy(policy_version=1))
-    # m3 lives in the 4K library, which this world does not scan.
-    assert {r.item_id: r.kind for r in wanted.values()} == {
-        "m2": "movie",
-        "s1-s1": "season",
-        "s1-s2": "season",
-    }
-    assert wanted["s1-s2"].title == "Show s1 S02" and wanted["m2"].title.startswith("Movie m2")
+    # m3 lives in the 4K library, which this world does not scan. Both seasons of the show
+    # are leaving, so the show goes in as one series item.
+    assert {r.item_id: r.kind for r in wanted.values()} == {"m2": "movie", "s1": "series"}
+    assert wanted["s1"].title == "Show s1 (2015)" and wanted["m2"].title.startswith("Movie m2")
+
+
+def test_partly_leaving_show_contributes_its_seasons(world):
+    movies, seasons = findings_for(world)
+    kept = [
+        f.model_copy(update={"category": Category.PROTECTED, "reasons": ["watching"]})
+        if f.season_number == 1
+        else f
+        for f in seasons
+    ]
+    wanted = desired_items(movies, kept, Policy(policy_version=1))
+    assert {r.item_id: r.kind for r in wanted.values()} == {"m2": "movie", "s1-s2": "season"}
+    # A doubted season does not stop the roll-up: judged seasons are the ones that count.
+    doubted = [
+        f.model_copy(update={"category": Category.INSUFFICIENT_DATA, "reasons": ["no_files"]})
+        if f.season_number == 1
+        else f
+        for f in seasons
+    ]
+    wanted = desired_items(movies, doubted, Policy(policy_version=1))
+    assert {r.item_id: r.kind for r in wanted.values()} == {"m2": "movie", "s1": "series"}
 
 
 def test_plan_adds_removes_and_keeps(world):
@@ -175,13 +193,13 @@ def test_plan_adds_removes_and_keeps(world):
     plan = plan_collection(
         name=NAME, collection_id="col-1", current={"m2": "Movie m2", "m9": "Gone"}, desired=wanted
     )
-    assert [r.item_id for r in plan.adds] == ["s1-s1", "s1-s2"]
+    assert [r.item_id for r in plan.adds] == ["s1"]
     assert [r.item_id for r in plan.removes] == ["m9"] and plan.unchanged == 1
-    assert plan.changes == 3 and not plan.empty
+    assert plan.changes == 2 and not plan.empty
     text = "\n".join(describe(plan))
-    assert "Add 2 item(s)" in text and "- Gone" in text and "1 item(s) already" in text
+    assert "Add 1 item(s)" in text and "- Gone" in text and "1 item(s) already" in text
     fresh = plan_collection(name=NAME, collection_id=None, current={}, desired=wanted)
-    assert fresh.changes == 4 and "Create the collection" in describe(fresh)[0]
+    assert fresh.changes == 3 and "Create the collection" in describe(fresh)[0]
     same = plan_collection(
         name=NAME, collection_id="col-1", current={k: "" for k in wanted}, desired=wanted
     )
@@ -194,9 +212,9 @@ def test_apply_creates_then_reconciles_and_journals(world, fake_jellyfin):
     with client() as c:
         plan = plan_collection(name=NAME, collection_id=None, current={}, desired=wanted)
         result = apply_plan(plan, c, world, scan_id=1)
-        assert result.created and result.added == 3 and result.failed == 0
+        assert result.created and result.added == 2 and result.failed == 0
         cid = c.find_collection(NAME)
-        assert sorted(fake_jellyfin.collections[cid]["Items"]) == ["m2", "s1-s1", "s1-s2"]
+        assert sorted(fake_jellyfin.collections[cid]["Items"]) == ["m2", "s1"]
         # Someone watches m2: it leaves the collection on the next run.
         current = {i.id: i.name for i in c.collection_items(cid, c.admin_user_id())}
         later = {k: v for k, v in wanted.items() if k != "m2"}
@@ -211,8 +229,7 @@ def test_apply_creates_then_reconciles_and_journals(world, fake_jellyfin):
     assert [(a.action, a.kind) for a in rows] == [
         ("create", "collection"),
         ("add", "movie"),
-        ("add", "season"),
-        ("add", "season"),
+        ("add", "series"),
         ("remove", "item"),
     ]
     assert all(a.ok and a.collection_name == NAME for a in rows)
@@ -253,12 +270,12 @@ def test_collection_dry_run_then_apply_then_log(cli_world, fake_jellyfin):
     assert fake_jellyfin.collection_writes == []
     applied = runner.invoke(app, ["collection", "--db", str(cli_world)], input="y\n")
     assert applied.exit_code == 0, applied.output
-    assert "'Leaving Soon' created, 3 item(s) added" in applied.output
+    assert "'Leaving Soon' created, 2 item(s) added" in applied.output
     assert len(fake_jellyfin.collections) == 1
     again = runner.invoke(app, ["collection", "--db", str(cli_world)])
     assert again.exit_code == 0 and "Nothing to do" in again.output
     log = runner.invoke(app, ["collection", "--log", "--db", str(cli_world)])
-    assert "create" in log.output and "[season] Show s1 S01" in log.output
+    assert "create" in log.output and "[series] Show s1 (2015)" in log.output
 
 
 def test_collection_warns_a_month_before_the_marks(cli_world, fake_jellyfin, tmp_path):

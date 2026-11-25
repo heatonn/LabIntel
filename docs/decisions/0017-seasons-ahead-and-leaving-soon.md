@@ -49,7 +49,7 @@ membership of one named collection**, with the same shape as the Radarr and Sona
 |---|---|---|
 | The collection mirrors the findings, not the marks | Only what `jft mark` has applied | After a mark run they coincide; between runs the findings are the truer "leaving soon", and the collection needs no second source of truth. |
 | Seasons on `transcoded*` / `needtranscode` series stay out of the collection | Every candidate season | Marking leaves those series alone (0014), so they are not leaving; the first dry run would have listed all 15 seasons of Supernatural. |
-| Seasons go in as season items, movies as movies | Whole series | A series with one watched season and three going would otherwise look wholly doomed. Whether a client shows seasons in a collection well is the client's business; the Jellyfin web UI does. |
+| A wholly leaving show goes in as its series item; a partly leaving one as its leaving seasons (owner, 25 Nov 2026) | Always seasons | Seasons alone did not surface as shows in the collection view; the owner wanted a show that is entirely leaving to appear as the show. "Wholly" counts judged seasons only, so a doubted season (no files) does not keep a show split into seasons. |
 | The guard checks the collection id against ones the client resolved, not a name pattern | Trusting any id | The id is the only thing the request carries; binding it to a name lookup this client made is what stops a wrong id ever being written to. |
 | Membership only, never create-and-delete the collection | Deleting and recreating each run | Deleting a collection is `DELETE /Items/{id}`, the very call that deletes media. It stays refused. |
 

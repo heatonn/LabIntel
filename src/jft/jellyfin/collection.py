@@ -66,7 +66,9 @@ def desired_items(
     """Jellyfin item id -> ref for every current candidate that Jellyfin knows.
 
     Seasons on a series tagged transcoded or needtranscode are left out, as `jft mark`
-    leaves those series alone (0014): they are not leaving, whatever the rules say.
+    leaves those series alone (0014): they are not leaving, whatever the rules say. A show
+    whose every judged season is leaving is one entry, the series; a partly leaving show
+    contributes its leaving seasons.
     """
     frozen = set(policy.sonarr_transcoded_tags) | {policy.sonarr_need_transcode_tag}
     wanted: dict[str, ItemRef] = {}
@@ -74,12 +76,27 @@ def desired_items(
         if f.category in CANDIDATE:
             title = f"{f.title} ({f.year})" if f.year else f.title
             wanted[f.jellyfin_item_id] = ItemRef(f.jellyfin_item_id, title, "movie")
+
+    # Shows: when every judged season of a series is leaving, the series itself goes in
+    # (the owner, 25 Nov 2026: a show that is wholly leaving should show as the show);
+    # otherwise the leaving seasons go in one by one.
+    by_series: dict[str, list[SeasonFinding]] = {}
     for f in seasons:
-        if f.category not in CANDIDATE or not f.season_jellyfin_id:
+        if f.series_jellyfin_id and not (frozen & set(f.sonarr_tags)):
+            by_series.setdefault(f.series_jellyfin_id, []).append(f)
+    for series_id, findings in by_series.items():
+        judged = [f for f in findings if f.category is not Category.INSUFFICIENT_DATA]
+        leaving = [f for f in judged if f.category in CANDIDATE]
+        if not leaving:
             continue
-        if frozen & set(f.sonarr_tags):
+        if len(leaving) == len(judged):
+            title = findings[0].series_title
+            title = f"{title} ({findings[0].year})" if findings[0].year else title
+            wanted[series_id] = ItemRef(series_id, title, "series")
             continue
-        wanted[f.season_jellyfin_id] = ItemRef(f.season_jellyfin_id, f.label, "season")
+        for f in leaving:
+            if f.season_jellyfin_id:
+                wanted[f.season_jellyfin_id] = ItemRef(f.season_jellyfin_id, f.label, "season")
     return wanted
 
 
