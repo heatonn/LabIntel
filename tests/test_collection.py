@@ -126,9 +126,18 @@ def findings_for(store):
     return evaluate_all(facts, ctx, policy), evaluate_seasons(sfacts, sctx, policy)
 
 
+def test_desired_items_skip_transcoded_series_like_marking_does(world):
+    movies, seasons = findings_for(world)
+    frozen = [f.model_copy(update={"sonarr_tags": ["1-noah", "transcoded"]}) for f in seasons]
+    wanted = desired_items(movies, frozen, Policy(policy_version=1))
+    assert set(wanted) == {"m2"}
+    pending = [f.model_copy(update={"sonarr_tags": ["needtranscode"]}) for f in seasons]
+    assert set(desired_items([], pending, Policy(policy_version=1))) == set()
+
+
 def test_desired_items_are_the_candidates_of_both_rule_sets(world):
     movies, seasons = findings_for(world)
-    wanted = desired_items(movies, seasons)
+    wanted = desired_items(movies, seasons, Policy(policy_version=1))
     # m3 lives in the 4K library, which this world does not scan.
     assert {r.item_id: r.kind for r in wanted.values()} == {
         "m2": "movie",
@@ -140,7 +149,7 @@ def test_desired_items_are_the_candidates_of_both_rule_sets(world):
 
 def test_plan_adds_removes_and_keeps(world):
     movies, seasons = findings_for(world)
-    wanted = desired_items(movies, seasons)
+    wanted = desired_items(movies, seasons, Policy(policy_version=1))
     plan = plan_collection(
         name=NAME, collection_id="col-1", current={"m2": "Movie m2", "m9": "Gone"}, desired=wanted
     )
@@ -159,7 +168,7 @@ def test_plan_adds_removes_and_keeps(world):
 
 def test_apply_creates_then_reconciles_and_journals(world, fake_jellyfin):
     movies, seasons = findings_for(world)
-    wanted = desired_items(movies, seasons)
+    wanted = desired_items(movies, seasons, Policy(policy_version=1))
     with client() as c:
         plan = plan_collection(name=NAME, collection_id=None, current={}, desired=wanted)
         result = apply_plan(plan, c, world, scan_id=1)

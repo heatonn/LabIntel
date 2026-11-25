@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from jft import __version__
+from jft.config import Policy
 from jft.db.schema import JellyfinCollectionAction
 from jft.db.store import Store
 from jft.jellyfin.client import JellyfinClient, JellyfinError
@@ -45,16 +46,26 @@ class CollectionPlan:
         return len(self.adds) + len(self.removes) + (0 if self.collection_id else 1)
 
 
-def desired_items(movies: list[Finding], seasons: list[SeasonFinding]) -> dict[str, ItemRef]:
-    """Jellyfin item id -> ref for every current candidate that Jellyfin knows."""
+def desired_items(
+    movies: list[Finding], seasons: list[SeasonFinding], policy: Policy
+) -> dict[str, ItemRef]:
+    """Jellyfin item id -> ref for every current candidate that Jellyfin knows.
+
+    Seasons on a series tagged transcoded or needtranscode are left out, as `jft mark`
+    leaves those series alone (0014): they are not leaving, whatever the rules say.
+    """
+    frozen = set(policy.sonarr_transcoded_tags) | {policy.sonarr_need_transcode_tag}
     wanted: dict[str, ItemRef] = {}
     for f in movies:
         if f.category in CANDIDATE:
             title = f"{f.title} ({f.year})" if f.year else f.title
             wanted[f.jellyfin_item_id] = ItemRef(f.jellyfin_item_id, title, "movie")
     for f in seasons:
-        if f.category in CANDIDATE and f.season_jellyfin_id:
-            wanted[f.season_jellyfin_id] = ItemRef(f.season_jellyfin_id, f.label, "season")
+        if f.category not in CANDIDATE or not f.season_jellyfin_id:
+            continue
+        if frozen & set(f.sonarr_tags):
+            continue
+        wanted[f.season_jellyfin_id] = ItemRef(f.season_jellyfin_id, f.label, "season")
     return wanted
 
 

@@ -927,7 +927,7 @@ def collection(
     sctx, sfacts = load_season_facts(store, loaded, datetime.now(UTC))
     if sctx.scan_id is not None:
         season_findings = evaluate_seasons(sfacts, sctx, loaded)
-    desired = jf_collection.desired_items(movie_findings, season_findings)
+    desired = jf_collection.desired_items(movie_findings, season_findings, loaded)
 
     with _client(writable_collection=name) as client:
         try:
