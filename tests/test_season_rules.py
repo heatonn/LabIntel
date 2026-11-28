@@ -175,6 +175,22 @@ def test_only_the_next_seasons_kept_ahead_stay():
     assert none_ahead.category is Category.NEVER_PLAYED
 
 
+def test_keep_whole_show_when_watched_keeps_every_season_for_one_watcher():
+    whole = policy(keep_whole_show_when_watched=True)
+    five = dict(series_last_season=5, series_active_seasons=[2])
+    for num in (1, 3, 4, 5):
+        f = run(facts(**five, season_number=num), whole)
+        assert f.category is Category.PROTECTED and f.reasons == ["show_watched"], num
+        assert "whole show is kept" in f.explanation
+    assert run(facts(**five, season_number=2, states=[watching("u1")]), whole).reasons == [
+        "watching"
+    ]
+    # Nobody watching: the whole show still goes.
+    assert (
+        run(facts(series_last_season=5, season_number=1), whole).category is Category.NEVER_PLAYED
+    )
+
+
 def test_two_watchers_each_keep_their_next_season_and_the_gap_goes():
     six = dict(series_last_season=6, series_active_seasons=[1, 5])
     assert run(facts(**six, season_number=2)).reasons == ["show_watched"]

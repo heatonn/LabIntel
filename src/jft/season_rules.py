@@ -294,6 +294,13 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             ["show_watched"],
             "Protected: specials of a show someone is watching.",
         )
+    if policy.keep_whole_show_when_watched and numbered:
+        return finding(
+            Category.PROTECTED,
+            ["show_watched"],
+            f"Protected: someone is actively watching S{frontier:02d}; the whole show is kept "
+            "(keep_whole_show_when_watched).",
+        )
     keeper = next((a for a in numbered if a < num <= a + ahead), None) if num else None
     if keeper is not None:
         return finding(

@@ -172,6 +172,12 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
   entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
 
+## Whole-show switch (28 Nov 2026)
+
+- `keep_whole_show_when_watched` (false today): true makes any actively watched season keep
+  the entire show, every season before and after; false keeps only the watched season plus
+  `seasons_kept_ahead`. Nobody watching still means the whole show goes, either way.
+
 ## Popularity switch (27 Nov 2026)
 
 - The owner asked for a yes/no on whether popularity is considered at all:

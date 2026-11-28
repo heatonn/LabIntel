@@ -95,6 +95,9 @@ class Policy(BaseModel):
     # Seasons kept ahead of a watcher: on S2 with 1, S2 and S3 stay and S4+ go; Jellyseerr
     # re-requests the next one as they finish (owner, 24 Nov 2026).
     seasons_kept_ahead: int = Field(default=1, ge=0)
+    # true: any actively watched season keeps the whole show, every season before and after.
+    # false: only the watched season and `seasons_kept_ahead` after it stay (owner, 28 Nov).
+    keep_whole_show_when_watched: bool = False
     large_season_gib: float | None = Field(default=50.0, ge=0)
     # A Jellyfin collection the users can browse, for what is about to leave (decision 0017).
     # null disables `jft collection`. The collection runs this many months ahead of the

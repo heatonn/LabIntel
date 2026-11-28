@@ -238,6 +238,12 @@ KNOBS = [
         "Seasons kept after the one a watcher is on. On S2 with 1: S2 and S3 stay, S4 and later go; Jellyseerr re-requests them.",
     ),
     (
+        "keep_whole_show_when_watched",
+        "false",
+        "Seasons",
+        "true: anyone actively watching any season keeps the entire show. false: only the watched season plus seasons_kept_ahead stay.",
+    ),
+    (
         "jellyfin_leaving_soon_collection",
         "Leaving Soon",
         "Both",
