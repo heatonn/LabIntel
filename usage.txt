@@ -1,0 +1,150 @@
+JELLYFIN TOOLKIT (jft) - USAGE
+==============================
+
+Finds movies and show seasons nobody is watching, marks them in Radarr and Sonarr,
+and lists them in a "Leaving Soon" collection in Jellyfin. It never deletes anything:
+it marks, you delete.
+
+Run every command from the project folder:
+
+    .venv\Scripts\jft.exe <command> [options]
+
+Any command takes --help.
+
+
+SETUP (once)
+------------
+1. Copy .env.example to .env and fill in the server addresses and API keys
+   (Jellyfin, Radarr HD, Radarr 4K, Sonarr). .env is never committed.
+2. Edit policy.yaml for the rules: windows, thresholds, on/off switches.
+3. jft check        confirms every server answers.
+
+
+THE NORMAL ROUTINE
+------------------
+    jft scan                        read everything from the servers (about 15 minutes)
+    jft report                      movie findings
+    jft report --kind seasons       show findings
+    jft mark                        tag candidate movies "deletion" in Radarr
+    jft mark --kind seasons         unmonitor candidate seasons in Sonarr, tag the series
+    jft collection                  update the Leaving Soon collection in Jellyfin
+
+Every command that changes a server prints its full plan and asks y/N once.
+Add --dry-run to any of them to see the plan and change nothing.
+Marks and the collection need a scan under 48 hours old that finished without failures.
+
+
+COMMANDS
+--------
+
+jft version
+    Print the toolkit version.
+
+jft config [--policy PATH]
+    Show the current configuration with secrets hidden.
+
+jft check [--policy PATH]
+    Test the connections; list Jellyfin users and libraries.
+
+jft scan
+    Read movies, shows and every user's watch state into the local database (jft.db).
+    Only reads from the servers.
+      --dry-run          fetch but do not save
+      --skip-radarr      do not fetch from Radarr
+      --skip-sonarr      do not fetch from Sonarr
+      --json             print the snapshot as JSON
+      --output PATH      write the JSON snapshot to a file
+      --db PATH          database file (default jft.db)
+      --policy PATH      policy file (default policy.yaml)
+
+jft report
+    Apply the rules to the latest scan. Reads the local database only.
+      --kind movies|seasons     which findings (default movies)
+      --show CATEGORY           list one category: insufficient_data, protected,
+                                never_played, review_cleanup
+      --sort activity|size      order of the list (default activity, oldest first)
+      --limit N                 how many to list with --show (default 25)
+      --format text|csv|json    summary, or an export (default text)
+      --out PATH                write the export to a file
+      --include-users           put usernames in the output (hidden by default)
+
+jft keep "TITLE"
+    Protect a movie permanently. Toolkit state only; no server is touched.
+      --season N         treat TITLE as a show and protect that season
+      --reason "TEXT"    why
+
+jft snooze "TITLE"
+    Protect a movie until a date. Give exactly one of:
+      --until YYYY-MM-DD
+      --days N
+    Also: --season N, --reason "TEXT"
+
+jft unkeep "TITLE"
+    Remove the keep rules and snoozes for a movie.
+      --season N         for a season instead
+
+jft mark [TITLES...]
+    Make the marks match the findings: add the mark to every candidate, remove it from
+    anything that no longer qualifies. Name titles to limit it to those.
+      --kind movies|seasons     Radarr tags (default) or Sonarr season monitoring
+      --dry-run                 show the plan; change nothing
+      --yes                     skip the y/N prompt
+      --allow-partial           run even though the last scan had failed requests
+      movies only:
+        --tag deletion|transcode   which tag (default deletion; transcode needs titles)
+        --instance hd|4k           only that Radarr instance
+        --replace                  swap the other tag when a movie already has it
+      seasons only:
+        --no-remonitor             only unmonitor; do not re-monitor protected seasons
+
+jft unmark [TITLES...]
+    Undo marks. Movies: remove the tag everywhere (or from the named titles).
+    Seasons: re-monitor what the toolkit unmonitored and drop the tags it added;
+    marks you set by hand stay.
+      --kind movies|seasons, --tag, --instance, --dry-run, --yes
+
+jft collection
+    Make the Leaving Soon collection in Jellyfin match what is about to leave.
+    It runs a month ahead of the marks (leaving_soon_warning_months in policy.yaml),
+    so people get a month to watch something and keep it. A show that is leaving
+    entirely appears as the show; otherwise its leaving seasons appear.
+      --dry-run          show the plan; change nothing
+      --yes              skip the y/N prompt
+      --allow-partial    run even though the last scan had failed requests
+      --log              show the history of collection changes instead
+      --limit N          how many history rows with --log (default 30)
+
+jft tag-log
+    History of every change the toolkit made in Radarr or Sonarr.
+      --kind movies|seasons     Radarr (default) or Sonarr
+      --limit N                 how many rows (default 30)
+
+Most commands also take --db PATH and --policy PATH.
+
+
+EXAMPLES
+--------
+    jft report --show never_played --sort size
+    jft report --kind seasons --show review_cleanup --limit 50
+    jft report --format csv --out findings.csv
+    jft keep "Seven Samurai" --reason "classic"
+    jft keep "Breaking Bad" --season 3
+    jft snooze "Dune" --days 60
+    jft mark --dry-run
+    jft mark --kind seasons --no-remonitor
+    jft collection --log
+
+
+KEEPING SOMETHING
+-----------------
+Any of these protects a title from being marked:
+  - someone watches it (the next mark and collection runs undo the mark)
+  - jft keep / jft snooze
+  - the "keep" tag on the movie in Radarr or the series in Sonarr
+
+
+WHERE THE RULES ARE
+-------------------
+  policy.yaml               every window, threshold and switch, with a comment each
+  docs/cleanup-rules.html   the rules as a diagram
+  docs/decisions/           why each rule is the way it is
