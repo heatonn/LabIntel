@@ -225,6 +225,11 @@ def test_popularity_is_off_unless_the_policy_sets_it():
         facts(sonarr_series=sonarr_series(votes=2_700_000)), policy(series_popular_min_votes=None)
     )
     assert none.category is Category.NEVER_PLAYED
+    switched_off = run(
+        facts(sonarr_series=sonarr_series(votes=2_700_000)),
+        policy(series_popular_min_votes=1_000_000, protect_popular=False),
+    )
+    assert switched_off.category is Category.NEVER_PLAYED  # the switch beats the threshold
 
 
 def test_favourites_no_longer_protect_but_are_flagged():

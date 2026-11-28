@@ -257,9 +257,11 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             f"{policy.unwatched_grace_months}-month grace period.",
         )
 
-    # 4. Popular online, if the policy switches it on (off by default since 0016).
+    # 4. Popular online, if the policy switches it on (off by default since 0016, and off
+    # for everything with protect_popular false).
     if (
-        ss is not None
+        policy.protect_popular
+        and ss is not None
         and policy.series_popular_min_votes is not None
         and ss.votes is not None
         and ss.votes >= policy.series_popular_min_votes

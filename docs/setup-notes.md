@@ -172,6 +172,13 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
   entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
 
+## Popularity switch (27 Nov 2026)
+
+- The owner asked for a yes/no on whether popularity is considered at all:
+  `protect_popular` in `policy.yaml` (true today). false skips the popularity rule for
+  movies and shows regardless of `popular_min_votes`, `popular_min_popularity` and
+  `series_popular_min_votes`, so the thresholds can stay tuned while the rule is off.
+
 ## Leaving Soon collection, first runs (25 Nov 2026, decision 0017)
 
 - `jft collection` ran twice. Two Jellyfin facts learned on the real server: `searchTerm`

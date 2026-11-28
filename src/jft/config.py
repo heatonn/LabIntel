@@ -115,7 +115,10 @@ class Policy(BaseModel):
     protect_favorites: bool = True
     protect_in_progress: bool = True
     # Popular online = likely to be watched later, so keep it (decision 0006). Either
-    # threshold alone protects; set one to null to disable that half.
+    # threshold alone protects; set one to null to disable that half. `protect_popular`
+    # false switches the rule off for movies and shows alike, whatever the thresholds say
+    # (owner, 27 Nov 2026).
+    protect_popular: bool = True
     popular_min_votes: int | None = Field(default=5000, ge=0)
     popular_min_popularity: float | None = Field(default=50.0, ge=0)
     # Radarr tag names the toolkit reads (keep) and, from V0.1.1, writes (decision 0005).

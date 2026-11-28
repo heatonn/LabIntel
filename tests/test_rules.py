@@ -462,6 +462,13 @@ def test_popularity_thresholds_are_policy_and_null_disables():
     ).reasons == ["popular"]
 
 
+def test_protect_popular_false_switches_the_rule_off_whatever_the_thresholds():
+    rows = [radarr(tmdb_votes=2_000_000, popularity=900.0)]
+    assert evaluate(facts(radarr=rows), ctx(), policy()).reasons == ["popular"]
+    off = evaluate(facts(radarr=rows), ctx(), policy(protect_popular=False))
+    assert off.category is Category.NEVER_PLAYED and off.tmdb_votes == 2_000_000
+
+
 def test_popular_comes_after_favorite_and_before_recently_added():
     recent = NOW - relativedelta(months=1)
     rows = [radarr(tmdb_votes=50_000, file_added_at=recent)]

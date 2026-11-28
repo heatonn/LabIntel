@@ -19,6 +19,7 @@ def test_repo_policy_file_loads():
     assert policy.seasons_kept_ahead == 1
     assert policy.jellyfin_leaving_soon_collection == "Leaving Soon"
     assert policy.leaving_soon_warning_months == 1
+    assert policy.protect_popular is True
     assert policy.user_scope == "all"
 
 

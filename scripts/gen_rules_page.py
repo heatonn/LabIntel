@@ -251,6 +251,12 @@ KNOBS = [
     ),
     ("large_season_gib", "50", "Seasons", "Flags transcode candidates; changes no verdict."),
     (
+        "protect_popular",
+        "true",
+        "Both",
+        "Whether popularity counts at all. false switches the rule off for movies and shows, whatever the vote thresholds say.",
+    ),
+    (
         "protect_favorites",
         "true",
         "Movies",

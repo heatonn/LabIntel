@@ -29,6 +29,7 @@ sonarr_deletion_tag: deletion
 sonarr_need_transcode_tag: needtranscode
 sonarr_transcoded_tags: [transcoded, transcodedgoodqual] # Both of my already made tags from before
 
+protect_popular: true   # Whether popularity counts at all (movies and shows). false ignores the vote thresholds below
 protect_favorites: true # If anyone has a show/movie favorite, whether to keep.
 protect_in_progress: true # In progress watch counts as a full watch
 max_evidence_age_hours: 48 # If evidence is more than X hours old, prompt a rescan of the library

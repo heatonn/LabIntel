@@ -196,14 +196,16 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
         if any(st.resume_ticks > 0 for st in facts.states):
             flags.append("stale_resume")
 
-    # 4b. Popular online: likely to be watched later, so keep it
+    # 4b. Popular online: likely to be watched later, so keep it (off with protect_popular)
     by_votes = (
-        policy.popular_min_votes is not None
+        policy.protect_popular
+        and policy.popular_min_votes is not None
         and votes is not None
         and votes >= policy.popular_min_votes
     )
     by_popularity = (
-        policy.popular_min_popularity is not None
+        policy.protect_popular
+        and policy.popular_min_popularity is not None
         and popularity is not None
         and popularity >= policy.popular_min_popularity
     )
