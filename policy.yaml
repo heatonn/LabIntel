@@ -20,7 +20,7 @@ radarr_transcode_tag: transcode # Transcode Tag in radarr
 season_min_episodes_played: 3     # Needs at least X episodes played to count as a watch.
 active_min_episodes_played: 1     # Episodes played inside the window for someone to count as actively watching (or a resume position)
 seasons_kept_ahead: 1             # On S2 keep S2 and S3 only; Jellyseerr re-requests the next season as someone finishes
-keep_whole_show_when_watched: false # true: anyone watching any season keeps the entire show instead of season + seasons_kept_ahead
+keep_whole_show_when_watched: true # true: anyone watching any season keeps the entire show instead of season + seasons_kept_ahead
 jellyfin_leaving_soon_collection: Leaving Soon  # Jellyfin collection of what is about to leave (jft collection); null disables
 leaving_soon_warning_months: 1    # The collection runs this far ahead of the marks: a month's warning to watch it
 large_season_gib: 50               # flag seasons this big as transcode candidates

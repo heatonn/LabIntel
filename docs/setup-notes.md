@@ -172,6 +172,14 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
   entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
 
+## Jellyfin 12.4 and the DNS dropout (28 Nov 2026, decision 0018)
+
+- The server was updated to **Jellyfin 12.4.0**. `jft check` and a full movie pass work
+  unchanged against it; no API difference found.
+- Scan 13 lost 81 of 132 shows requests to `getaddrinfo failed`: the PC could not resolve
+  the public hostname for several minutes mid-scan. Shows run saved as partial, nothing
+  marked missing. GETs now retry (2, 10, 30 s) and the sync commands refuse a partial scan.
+
 ## Whole-show switch (28 Nov 2026)
 
 - `keep_whole_show_when_watched` (false today): true makes any actively watched season keep

@@ -613,6 +613,29 @@ def _require_fresh_scan(ctx, policy: Policy) -> None:
         raise typer.Exit(1)
 
 
+ALLOW_PARTIAL_HELP = (
+    "Proceed although some users' requests failed in the latest scan. "
+    "Undecided items are left as they are either way."
+)
+
+
+def _require_complete_scan(ctx, what: str, proceed_anyway: bool) -> None:
+    """Refuse to sync a server from a scan with coverage gaps (decision 0018): after the
+    DNS dropout of 28 Nov 2026 most seasons were undecided, and a sync run from that
+    would have emptied the shows out of Leaving Soon."""
+    if ctx.scan_status == "complete":
+        return
+    note = (
+        f"The latest {what} scan (#{ctx.scan_id}) is {ctx.scan_status}: some users' requests "
+        "failed, so many findings are undecided."
+    )
+    if proceed_anyway:
+        typer.echo(f"Warning: {note}", err=True)
+        return
+    typer.echo(f"{note} Run `jft scan` again, or pass --allow-partial to proceed.", err=True)
+    raise typer.Exit(1)
+
+
 def _confirm(plan_lines: list[str], changes: int, yes: bool, where: str = "Radarr") -> None:
     for line in plan_lines:
         typer.echo(line)
@@ -641,11 +664,18 @@ def _fresh_sonarr(client: SonarrClient) -> tuple[list[dict], dict[int, str]]:
 
 
 def _mark_seasons(
-    names: list[str] | None, dry_run: bool, yes: bool, remonitor: bool, db: Path, policy: Path
+    names: list[str] | None,
+    dry_run: bool,
+    yes: bool,
+    remonitor: bool,
+    db: Path,
+    policy: Path,
+    allow_partial: bool = False,
 ) -> None:
     store = _open_store(db)
     loaded, ctx, findings = _evaluate_seasons(db, policy, store)
     _require_fresh_scan(ctx, loaded)
+    _require_complete_scan(ctx, "shows", allow_partial or dry_run)
     only: set[int] | None = None
     if names:
         wanted = {_resolve_series(store, n).jellyfin_id for n in names}
@@ -746,6 +776,9 @@ def mark(
             help="seasons: also re-monitor marked seasons that no longer qualify.",
         ),
     ] = True,
+    allow_partial: Annotated[
+        bool, typer.Option("--allow-partial", help=ALLOW_PARTIAL_HELP)
+    ] = False,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
     policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
 ) -> None:
@@ -759,7 +792,7 @@ def mark(
         if tag != "deletion":
             typer.echo("Seasons carry only the deletion mark in V0.2.", err=True)
             raise typer.Exit(2)
-        _mark_seasons(movies, dry_run, yes, remonitor, db, policy)
+        _mark_seasons(movies, dry_run, yes, remonitor, db, policy, allow_partial)
         return
     store = _open_store(db)
     loaded, ctx, findings = _evaluate(db, policy, store)
@@ -768,6 +801,7 @@ def mark(
         typer.echo(f"--tag must be one of {sorted(names)}.", err=True)
         raise typer.Exit(2)
     _require_fresh_scan(ctx, loaded)
+    _require_complete_scan(ctx, "movie", allow_partial or dry_run)
     clients = _radarr_clients(writable_tags=names)
     if not clients:
         typer.echo("No Radarr instance configured (see .env.example).", err=True)
@@ -899,6 +933,9 @@ def collection(
         bool, typer.Option("--log", help="Show the journal of collection changes instead.")
     ] = False,
     limit: Annotated[int, typer.Option(help="How many journal rows to show with --log.")] = 30,
+    allow_partial: Annotated[
+        bool, typer.Option("--allow-partial", help=ALLOW_PARTIAL_HELP)
+    ] = False,
     db: Annotated[Path, typer.Option(help="SQLite database written by jft scan.")] = DEFAULT_DB,
     policy: Annotated[Path, typer.Option(help="Path to the cleanup policy file.")] = DEFAULT_POLICY,
 ) -> None:
@@ -930,11 +967,14 @@ def collection(
     ahead = jf_collection.warning_policy(loaded)
     _, ctx, movie_findings = _evaluate_with(db, ahead, store)
     _require_fresh_scan(ctx, loaded)
+    _require_complete_scan(ctx, "movie", allow_partial or dry_run)
     season_findings = []
     sctx, sfacts = load_season_facts(store, ahead, datetime.now(UTC))
     if sctx.scan_id is not None:
+        _require_complete_scan(sctx, "shows", allow_partial or dry_run)
         season_findings = evaluate_seasons(sfacts, sctx, ahead)
     desired = jf_collection.desired_items(movie_findings, season_findings, ahead)
+    undecided = jf_collection.undecided_items(movie_findings, season_findings)
     if loaded.leaving_soon_warning_months:
         typer.echo(
             f"Judged {loaded.leaving_soon_warning_months} month(s) ahead of the marks "
@@ -958,7 +998,11 @@ def collection(
             typer.echo(f"Jellyfin: {e}", err=True)
             raise typer.Exit(1) from None
         plan = jf_collection.plan_collection(
-            name=name, collection_id=collection_id, current=current, desired=desired
+            name=name,
+            collection_id=collection_id,
+            current=current,
+            desired=desired,
+            undecided=undecided,
         )
         lines = jf_collection.describe(plan)
         if dry_run or plan.empty:

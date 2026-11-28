@@ -50,6 +50,7 @@ class CollectionPlan:
     adds: list[ItemRef] = field(default_factory=list)
     removes: list[ItemRef] = field(default_factory=list)
     unchanged: int = 0
+    held: int = 0  # in the collection, undecided by the rules right now: left in place
 
     @property
     def empty(self) -> bool:
@@ -100,12 +101,31 @@ def desired_items(
     return wanted
 
 
+def undecided_items(movies: list[Finding], seasons: list[SeasonFinding]) -> set[str]:
+    """Jellyfin ids the rules could not judge: movies and seasons with insufficient data,
+    and series with no judged season at all. An undecided item already in the collection
+    stays there; "we could not tell" is never a reason to take it out (decision 0018)."""
+    doubted = {f.jellyfin_item_id for f in movies if f.category is Category.INSUFFICIENT_DATA}
+    judged_series: set[str] = set()
+    seen_series: set[str] = set()
+    for f in seasons:
+        if f.category is Category.INSUFFICIENT_DATA:
+            if f.season_jellyfin_id:
+                doubted.add(f.season_jellyfin_id)
+        elif f.series_jellyfin_id:
+            judged_series.add(f.series_jellyfin_id)
+        if f.series_jellyfin_id:
+            seen_series.add(f.series_jellyfin_id)
+    return doubted | (seen_series - judged_series)
+
+
 def plan_collection(
     *,
     name: str,
     collection_id: str | None,
     current: dict[str, str],  # item id -> name, as the collection holds them now
     desired: dict[str, ItemRef],
+    undecided: set[str] | frozenset[str] = frozenset(),
 ) -> CollectionPlan:
     plan = CollectionPlan(name=name, collection_id=collection_id)
     for item_id, ref in desired.items():
@@ -114,7 +134,11 @@ def plan_collection(
         else:
             plan.adds.append(ref)
     for item_id, title in current.items():
-        if item_id not in desired:
+        if item_id in desired:
+            continue
+        if item_id in undecided:
+            plan.held += 1
+        else:
             plan.removes.append(ItemRef(item_id, title, "item"))
     plan.adds.sort(key=lambda r: (r.kind, r.title))
     plan.removes.sort(key=lambda r: r.title)
@@ -133,6 +157,11 @@ def describe(plan: CollectionPlan) -> list[str]:
         lines.extend(f"- {r.title}" for r in plan.removes)
     if plan.unchanged:
         lines.append(f"{plan.unchanged} item(s) already in the collection stay.")
+    if plan.held:
+        lines.append(
+            f"{plan.held} item(s) in the collection are undecided (insufficient data) and stay "
+            "as they are."
+        )
     if plan.empty:
         lines.append(f"Nothing to do: '{plan.name}' already matches the findings.")
     return lines

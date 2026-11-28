@@ -29,6 +29,7 @@ from jft.jellyfin.collection import (
     describe,
     desired_items,
     plan_collection,
+    undecided_items,
     warning_policy,
 )
 from jft.rules import Category, evaluate_all
@@ -313,6 +314,53 @@ def test_collection_warns_a_month_before_the_marks(cli_world, fake_jellyfin, tmp
     )
     exact = runner.invoke(app, ["collection", "--dry-run", "--db", str(cli_world)])
     assert "+ [movie] Movie m2" not in exact.output and "Judged" not in exact.output
+
+
+def test_undecided_items_stay_in_the_collection(world):
+    movies, seasons = findings_for(world)
+    doubted_movies = [
+        f.model_copy(
+            update={"category": Category.INSUFFICIENT_DATA, "reasons": ["coverage_failed"]}
+        )
+        for f in movies
+    ]
+    doubted_seasons = [
+        f.model_copy(
+            update={"category": Category.INSUFFICIENT_DATA, "reasons": ["coverage_failed"]}
+        )
+        for f in seasons
+    ]
+    policy = Policy(policy_version=1)
+    assert desired_items(doubted_movies, doubted_seasons, policy) == {}
+    undecided = undecided_items(doubted_movies, doubted_seasons)
+    assert {"m2", "s1", "s1-s1", "s1-s2"} <= undecided
+    current = {"m2": "Movie m2", "s1": "Show s1", "m9": "Gone from the library"}
+    plan = plan_collection(
+        name=NAME, collection_id="col-1", current=current, desired={}, undecided=undecided
+    )
+    assert plan.held == 2 and [r.item_id for r in plan.removes] == ["m9"]
+    assert "2 item(s) in the collection are undecided" in "\n".join(describe(plan))
+    # A judged, protected show is not undecided: it does come out.
+    assert "s1" not in undecided_items(movies, seasons)
+
+
+def test_collection_refuses_a_partial_scan(cli_world, fake_jellyfin):
+    assert runner.invoke(app, ["collection", "--yes", "--db", str(cli_world)]).exit_code == 0
+    before = {k: list(v["Items"]) for k, v in fake_jellyfin.collections.items()}
+    writes = len(fake_jellyfin.collection_writes)
+    fake_jellyfin.item_failures[("u-family", "lib-tv")] = 500  # a coverage gap
+    assert runner.invoke(app, ["scan", "--db", str(cli_world)]).exit_code == 0
+    refused = runner.invoke(app, ["collection", "--yes", "--db", str(cli_world)])
+    assert refused.exit_code == 1 and "shows scan (#2) is partial" in refused.output
+    assert "--allow-partial" in refused.output
+    dry = runner.invoke(app, ["collection", "--dry-run", "--db", str(cli_world)])
+    assert dry.exit_code == 0 and "Warning: The latest shows scan" in dry.output
+    assert "undecided (insufficient data) and stay" in dry.output
+    forced = runner.invoke(app, ["collection", "--yes", "--allow-partial", "--db", str(cli_world)])
+    assert forced.exit_code == 0, forced.output
+    after = {k: list(v["Items"]) for k, v in fake_jellyfin.collections.items()}
+    assert "s1" in next(iter(after.values()))  # the doubted show was not taken out
+    assert len(fake_jellyfin.collection_writes) >= writes and set(before) == set(after)
 
 
 def test_collection_disabled_by_policy(cli_world, tmp_path):

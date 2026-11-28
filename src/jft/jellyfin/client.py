@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from jft.http import DEFAULT_TIMEOUT, ReadOnlyViolation, guarded_client
+from jft.http import DEFAULT_TIMEOUT, ReadOnlyViolation, RetryState, get_with_retry, guarded_client
 from jft.jellyfin.models import ItemsPage, MovieItem, SystemInfo, User, VirtualFolder
 
 __all__ = ["JellyfinAuthError", "JellyfinClient", "JellyfinError", "ReadOnlyViolation"]
@@ -57,6 +57,7 @@ class JellyfinClient:
         self.state_page_size = state_page_size
         self.writable_collection = writable_collection
         self._collection_ids: set[str] = set()  # ids found or created under that name
+        self.retry = RetryState()  # GETs ride out short network blips
         allow = self._allow_write if writable_collection else None
         self.http = guarded_client(
             base_url, {"Authorization": f'MediaBrowser Token="{api_key}"'}, timeout, allow=allow
@@ -106,7 +107,7 @@ class JellyfinClient:
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         try:
-            response = self.http.get(path, params=params)
+            response = get_with_retry(self.http, path, params, self.retry)
         except httpx.HTTPError as e:
             raise JellyfinError(f"GET {path} failed: {e}") from e
         return self._check(response, f"GET {path}")

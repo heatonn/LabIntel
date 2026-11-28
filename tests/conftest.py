@@ -166,6 +166,14 @@ class FakeJellyfin:
         )
 
 
+@pytest.fixture(autouse=True)
+def no_retry_sleep(monkeypatch):
+    """Retries must not really wait in tests; the list records the waits asked for."""
+    slept: list[float] = []
+    monkeypatch.setattr("jft.http._sleep", slept.append)
+    return slept
+
+
 @pytest.fixture
 def fake_jellyfin():
     with respx.mock(base_url=BASE_URL, assert_all_called=False) as router:

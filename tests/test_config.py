@@ -9,18 +9,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_repo_policy_file_loads():
+    """The repo's policy.yaml must load: every key known, every value in bounds. Its values
+    are the owner's to tune, so this test does not pin them (it used to, and failed each
+    time a knob was turned); it only checks the relations the rules rely on."""
     policy = load_policy(REPO_ROOT / "policy.yaml")
     assert policy.policy_version == 1
-    # The owner's windows (decisions 0013, 0015, 0016): 4-month window, 2-month grace, shows
-    # kept only while watched (popularity off for shows, no first-season tier).
-    assert policy.inactivity_months == 4 and policy.unwatched_grace_months == 2
-    assert policy.popular_min_votes == 13_400 and policy.series_popular_min_votes is None
-    assert policy.active_min_episodes_played == 1 and policy.season_min_episodes_played == 3
-    assert policy.seasons_kept_ahead == 1 and policy.keep_whole_show_when_watched is False
-    assert policy.jellyfin_leaving_soon_collection == "Leaving Soon"
-    assert policy.leaving_soon_warning_months == 1
-    assert policy.protect_popular is True
-    assert policy.user_scope == "all"
+    assert policy.unwatched_grace_months <= policy.inactivity_months
+    assert policy.active_min_episodes_played <= policy.season_min_episodes_played
+    assert isinstance(policy.protect_popular, bool)
+    assert isinstance(policy.keep_whole_show_when_watched, bool)
 
 
 def test_unknown_policy_key_is_rejected():

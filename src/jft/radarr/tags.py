@@ -41,6 +41,7 @@ class TagPlan:
     # candidates skipped because a keep tag or keep rule protects them (informational)
     kept: list[RowRef] = field(default_factory=list)
     stale_rows: int = 0  # rows in the database that Radarr no longer reports
+    undecided: int = 0  # tagged rows whose movie is insufficient_data now: tag left in place
 
     @property
     def empty(self) -> bool:
@@ -124,6 +125,10 @@ def plan_tags(
         elif has_tag:
             if only_instance and ref.instance != only_instance:
                 continue
+            f = by_item.get(ref.jellyfin_item_id) if ref.jellyfin_item_id else None
+            if f is not None and f.category is Category.INSUFFICIENT_DATA:
+                plan.undecided += 1  # "could not tell" never removes a mark (decision 0018)
+                continue
             plan.removes.append(ref)
     plan.adds.sort(key=lambda r: (r.instance, r.title))
     plan.removes.sort(key=lambda r: (r.instance, r.title))
@@ -188,6 +193,10 @@ def describe(plan: TagPlan, findings: list[Finding]) -> list[str]:
             lines.append(f"! [{ref.instance}] {ref.title} has '{old}'")
     if plan.kept:
         lines.append(f"Skipped {len(plan.kept)} candidate(s) protected by the keep tag in Radarr.")
+    if plan.undecided:
+        lines.append(
+            f"{plan.undecided} tagged row(s) are undecided (insufficient data); their tag stays."
+        )
     if plan.stale_rows:
         lines.append(f"{plan.stale_rows} stored row(s) are no longer reported by Radarr; rescan.")
     if plan.empty and not plan.conflicts:

@@ -323,6 +323,43 @@ def test_failed_write_is_journalled_not_raised(world, fake_radarr):
     assert len(failed) == 1 and failed[0].instance == "4k" and "500" in failed[0].error
 
 
+def test_tag_stays_when_the_movie_is_undecided(world, fake_radarr):
+    """A partial scan makes movies insufficient_data; that must not strip their tags."""
+    store, _ = world
+    fake_radarr.movies["hd"][1]["tags"] = [2]  # m2 carries 'deletion'
+    policy, _, findings = findings_for(store)
+    doubted = [
+        f.model_copy(
+            update={"category": Category.INSUFFICIENT_DATA, "reasons": ["coverage_failed"]}
+        )
+        for f in findings
+    ]
+    plan = plan_tags(
+        tag="deletion",
+        findings=doubted,
+        rows=store.radarr_rows(),
+        fresh=fetch_radarr(list(clients().values())),
+        policy=policy,
+    )
+    assert plan.removes == [] and plan.adds == [] and plan.undecided == 1
+    assert "undecided (insufficient data); their tag stays" in "\n".join(describe(plan, doubted))
+
+
+def test_mark_refuses_a_partial_scan(cli_world, fake_radarr):
+    from jft.db.schema import ScanRun
+
+    with cli_world.session() as s:
+        s.scalar(select(ScanRun)).status = "partial"
+        s.commit()
+    refused = runner.invoke(app, ["mark", "--yes", "--db", str(cli_world.path)])
+    assert refused.exit_code == 1 and "movie scan (#1) is partial" in refused.output
+    assert fake_radarr.writes == []
+    dry = runner.invoke(app, ["mark", "--dry-run", "--db", str(cli_world.path)])
+    assert dry.exit_code == 0 and "Warning: The latest movie scan" in dry.output
+    forced = runner.invoke(app, ["mark", "--yes", "--allow-partial", "--db", str(cli_world.path)])
+    assert forced.exit_code == 0, forced.output
+
+
 def test_unmark_plans_removals_only(world, fake_radarr):
     store, _ = world
     fake_radarr.movies["hd"][0]["tags"] = [2]

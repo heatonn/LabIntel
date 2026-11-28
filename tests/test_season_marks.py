@@ -397,6 +397,20 @@ def test_mark_seasons_asks_then_applies_and_logs(cli_world, fake_sonarr):
     assert fake_sonarr.season_monitored(7, 1) is True and fake_sonarr.tag_labels(7) == []
 
 
+def test_mark_seasons_refuses_a_partial_scan(cli_world, fake_jellyfin, fake_sonarr):
+    fake_jellyfin.item_failures[("u-family", "lib-tv")] = 500  # a coverage gap
+    assert runner.invoke(app, ["scan", "--db", str(cli_world)]).exit_code == 0
+    refused = runner.invoke(app, ["mark", "--kind", "seasons", "--yes", "--db", str(cli_world)])
+    assert refused.exit_code == 1 and "shows scan (#2) is partial" in refused.output
+    assert fake_sonarr.writes == []
+    dry = runner.invoke(app, ["mark", "--kind", "seasons", "--dry-run", "--db", str(cli_world)])
+    assert dry.exit_code == 0 and "Warning: The latest shows scan" in dry.output
+    forced = runner.invoke(
+        app, ["mark", "--kind", "seasons", "--yes", "--allow-partial", "--db", str(cli_world)]
+    )
+    assert forced.exit_code == 0 and fake_sonarr.season_monitored(7, 1) is True  # undecided
+
+
 def test_mark_seasons_refuses_other_tags_and_names_series(cli_world, fake_sonarr):
     bad = runner.invoke(
         app, ["mark", "--kind", "seasons", "--tag", "transcode", "--db", str(cli_world)]
