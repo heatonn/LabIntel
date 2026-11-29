@@ -88,7 +88,7 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <body>
 <main>
 <h1>Cleanup Rules</h1>
-<p class="lede">Policy as of 29 November 2026 (decisions 0016 to 0019). Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on. The Leaving Soon collection runs a month ahead: <code>jft collection</code> judges with every window one month shorter, so a title appears there a month before it becomes a candidate. Nothing is ever deleted by the toolkit.</p>
+<p class="lede">Policy as of 29 November 2026 (decisions 0016 to 0020). Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on. The Leaving Soon collection runs a month ahead: <code>jft collection</code> judges with every window one month shorter, so a title appears there a month before it becomes a candidate. Nothing is ever deleted by the toolkit.</p>
 
 <div class="ideas">
   <div class="idea"><b>Shows are judged as a whole</b><p>A season is kept only while someone is actively watching it. If nobody is, the whole show goes at once, season 1 and specials included. If someone is on season N, that season and the next one stay; the seasons they are past, and the ones further ahead, go. Jellyseerr re-requests the next season as they finish.</p></div>
@@ -106,7 +106,7 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <div class="ladders">
   <figure>
     <h2>Movies</h2>
-    <svg viewBox="0 0 620 1038" role="img" aria-label="Movie rules: the rules in order; the first that applies decides" xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 620 1142" role="img" aria-label="Movie rules: the rules in order; the first that applies decides" xmlns="http://www.w3.org/2000/svg">
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
 <g class="rung o-doubt">
 <circle cx="20" cy="53" r="13" class="num"/>
@@ -144,7 +144,7 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <rect x="42" y="224" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="224" width="5" height="74" rx="2" class="stripe"/>
 <text x="58" y="246" class="rule">On the watchlist of a user the policy names</text>
-<text x="58" y="286" class="knob">protect_watchlist_users []</text>
+<text x="58" y="286" class="knob">protect_watchlist_users [noah]</text>
 <line x1="394" y1="261" x2="448" y2="261" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="255" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="246" width="150" height="30" rx="15" class="pill"/>
@@ -157,8 +157,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="369" text-anchor="middle" class="numtext">4</text>
 <rect x="42" y="328" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="328" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="350" class="rule">Favourited by any in-scope user</text>
-<text x="58" y="390" class="knob">protect_favorites true</text>
+<text x="58" y="350" class="rule">A named user watched it completely, or (partial</text>
+<text x="58" y="367" class="rule">list) started it and never finished</text>
+<text x="58" y="390" class="knob">protect_watched_users [noah] · protect_partially_watched_users []</text>
 <line x1="394" y1="365" x2="448" y2="365" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="359" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="350" width="150" height="30" rx="15" class="pill"/>
@@ -171,9 +172,8 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="473" text-anchor="middle" class="numtext">5</text>
 <rect x="42" y="432" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="432" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="454" class="rule">Resume position whose last play is inside</text>
-<text x="58" y="471" class="rule">the window (or has no date)</text>
-<text x="58" y="494" class="knob">protect_in_progress true</text>
+<text x="58" y="454" class="rule">Favourited by any in-scope user</text>
+<text x="58" y="494" class="knob">protect_favorites true</text>
 <line x1="394" y1="469" x2="448" y2="469" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="463" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="454" width="150" height="30" rx="15" class="pill"/>
@@ -186,9 +186,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="577" text-anchor="middle" class="numtext">6</text>
 <rect x="42" y="536" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="536" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="558" class="rule">Popular on TMDB: votes or popularity score</text>
-<text x="58" y="575" class="rule">at or above the threshold</text>
-<text x="58" y="598" class="knob">popular_min_votes 13,400 · popular_min_popularity 50</text>
+<text x="58" y="558" class="rule">Resume position whose last play is inside</text>
+<text x="58" y="575" class="rule">the window (or has no date)</text>
+<text x="58" y="598" class="knob">protect_in_progress true</text>
 <line x1="394" y1="573" x2="448" y2="573" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="567" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="558" width="150" height="30" rx="15" class="pill"/>
@@ -201,9 +201,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="681" text-anchor="middle" class="numtext">7</text>
 <rect x="42" y="640" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="640" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="662" class="rule">Added within the grace period</text>
-<text x="58" y="679" class="rule">(Radarr import date)</text>
-<text x="58" y="702" class="knob">unwatched_grace_months 2</text>
+<text x="58" y="662" class="rule">Popular on TMDB: votes or popularity score</text>
+<text x="58" y="679" class="rule">at or above the threshold</text>
+<text x="58" y="702" class="knob">popular_min_votes 13,400 · popular_min_popularity 50</text>
 <line x1="394" y1="677" x2="448" y2="677" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="671" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="662" width="150" height="30" rx="15" class="pill"/>
@@ -216,8 +216,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="785" text-anchor="middle" class="numtext">8</text>
 <rect x="42" y="744" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="744" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="766" class="rule">Last play on or after the cutoff</text>
-<text x="58" y="806" class="knob">inactivity_months 4 · uhd_inactivity_months 3</text>
+<text x="58" y="766" class="rule">Added within the grace period</text>
+<text x="58" y="783" class="rule">(Radarr import date)</text>
+<text x="58" y="806" class="knob">unwatched_grace_months 2</text>
 <line x1="394" y1="781" x2="448" y2="781" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="775" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="766" width="150" height="30" rx="15" class="pill"/>
@@ -225,36 +226,50 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <line x1="218" y1="818" x2="218" y2="845" class="edge" marker-end="url(#arr)"/>
 <text x="226" y="837" class="edgelabel">no</text>
 </g>
-<g class="rung o-never">
+<g class="rung o-prot">
 <circle cx="20" cy="885" r="13" class="num"/>
 <text x="20" y="889" text-anchor="middle" class="numtext">9</text>
 <rect x="42" y="848" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="848" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="878" class="rule">No playback by anyone</text>
+<text x="58" y="870" class="rule">Last play on or after the cutoff</text>
+<text x="58" y="910" class="knob">inactivity_months 4 · uhd_inactivity_months 3</text>
 <line x1="394" y1="885" x2="448" y2="885" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="879" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="870" width="150" height="30" rx="15" class="pill"/>
-<text x="527" y="890" text-anchor="middle" class="pilltext">never played</text>
+<text x="527" y="890" text-anchor="middle" class="pilltext">protected</text>
 <line x1="218" y1="922" x2="218" y2="949" class="edge" marker-end="url(#arr)"/>
 <text x="226" y="941" class="edgelabel">no</text>
 </g>
-<g class="rung o-review">
+<g class="rung o-never">
 <circle cx="20" cy="989" r="13" class="num"/>
 <text x="20" y="993" text-anchor="middle" class="numtext">10</text>
 <rect x="42" y="952" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="952" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="982" class="rule">Otherwise: watched, but not since the cutoff</text>
+<text x="58" y="982" class="rule">No playback by anyone</text>
 <line x1="394" y1="989" x2="448" y2="989" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="983" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="974" width="150" height="30" rx="15" class="pill"/>
-<text x="527" y="994" text-anchor="middle" class="pilltext">review cleanup</text>
+<text x="527" y="994" text-anchor="middle" class="pilltext">never played</text>
+<line x1="218" y1="1026" x2="218" y2="1053" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="1045" class="edgelabel">no</text>
+</g>
+<g class="rung o-review">
+<circle cx="20" cy="1093" r="13" class="num"/>
+<text x="20" y="1097" text-anchor="middle" class="numtext">11</text>
+<rect x="42" y="1056" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="1056" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="1086" class="rule">Otherwise: watched, but not since the cutoff</text>
+<line x1="394" y1="1093" x2="448" y2="1093" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="1087" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="1078" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="1098" text-anchor="middle" class="pilltext">review cleanup</text>
 </g>
 </svg>
     <figcaption>One finding per movie across the HD and 4K Radarr instances. A candidate gets the <code>deletion</code> tag in Radarr on the next <code>jft mark</code>; the owner deletes in Radarr.</figcaption>
   </figure>
   <figure>
     <h2>Seasons</h2>
-    <svg viewBox="0 0 620 934" role="img" aria-label="Season rules: the rules in order; the first that applies decides" xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 620 1038" role="img" aria-label="Season rules: the rules in order; the first that applies decides" xmlns="http://www.w3.org/2000/svg">
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
 <g class="rung o-doubt">
 <circle cx="20" cy="53" r="13" class="num"/>
@@ -293,7 +308,7 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <rect x="42" y="224" width="5" height="74" rx="2" class="stripe"/>
 <text x="58" y="246" class="rule">On the watchlist of a user the policy names</text>
 <text x="58" y="263" class="rule">(a watchlisted series holds every season)</text>
-<text x="58" y="286" class="knob">protect_watchlist_users []</text>
+<text x="58" y="286" class="knob">protect_watchlist_users [noah]</text>
 <line x1="394" y1="261" x2="448" y2="261" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="255" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="246" width="150" height="30" rx="15" class="pill"/>
@@ -306,9 +321,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="369" text-anchor="middle" class="numtext">4</text>
 <rect x="42" y="328" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="328" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="350" class="rule">The show&#x27;s newest download is inside the</text>
-<text x="58" y="367" class="rule">grace period (holds the whole show)</text>
-<text x="58" y="390" class="knob">unwatched_grace_months 2</text>
+<text x="58" y="350" class="rule">A named user watched every episode, or (partial</text>
+<text x="58" y="367" class="rule">list) started the season and never finished</text>
+<text x="58" y="390" class="knob">protect_watched_users [noah] · protect_partially_watched_users []</text>
 <line x1="394" y1="365" x2="448" y2="365" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="359" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="350" width="150" height="30" rx="15" class="pill"/>
@@ -321,9 +336,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="473" text-anchor="middle" class="numtext">5</text>
 <rect x="42" y="432" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="432" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="454" class="rule">Popular: the series&#x27; IMDb votes in Sonarr</text>
-<text x="58" y="471" class="rule">(off unless the policy sets a number)</text>
-<text x="58" y="494" class="knob">series_popular_min_votes null</text>
+<text x="58" y="454" class="rule">The show&#x27;s newest download is inside the</text>
+<text x="58" y="471" class="rule">grace period (holds the whole show)</text>
+<text x="58" y="494" class="knob">unwatched_grace_months 2</text>
 <line x1="394" y1="469" x2="448" y2="469" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="463" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="454" width="150" height="30" rx="15" class="pill"/>
@@ -336,9 +351,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="577" text-anchor="middle" class="numtext">6</text>
 <rect x="42" y="536" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="536" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="558" class="rule">Someone is actively watching this season:</text>
-<text x="58" y="575" class="rule">a play inside the window, or a resume position</text>
-<text x="58" y="598" class="knob">inactivity_months 4 · active_min_episodes_played 1</text>
+<text x="58" y="558" class="rule">Popular: the series&#x27; IMDb votes in Sonarr</text>
+<text x="58" y="575" class="rule">(off unless the policy sets a number)</text>
+<text x="58" y="598" class="knob">series_popular_min_votes null</text>
 <line x1="394" y1="573" x2="448" y2="573" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="567" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="558" width="150" height="30" rx="15" class="pill"/>
@@ -351,9 +366,9 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <text x="20" y="681" text-anchor="middle" class="numtext">7</text>
 <rect x="42" y="640" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="640" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="662" class="rule">Within the seasons kept ahead of a watcher</text>
-<text x="58" y="679" class="rule">(on S2 with 1 ahead: S3 stays), or specials</text>
-<text x="58" y="702" class="knob">seasons_kept_ahead 1</text>
+<text x="58" y="662" class="rule">Someone is actively watching this season:</text>
+<text x="58" y="679" class="rule">a play inside the window, or a resume position</text>
+<text x="58" y="702" class="knob">inactivity_months 4 · active_min_episodes_played 1</text>
 <line x1="394" y1="677" x2="448" y2="677" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="671" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="662" width="150" height="30" rx="15" class="pill"/>
@@ -361,32 +376,47 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <line x1="218" y1="714" x2="218" y2="741" class="edge" marker-end="url(#arr)"/>
 <text x="226" y="733" class="edgelabel">no</text>
 </g>
-<g class="rung o-never">
+<g class="rung o-prot">
 <circle cx="20" cy="781" r="13" class="num"/>
 <text x="20" y="785" text-anchor="middle" class="numtext">8</text>
 <rect x="42" y="744" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="744" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="766" class="rule">Nobody ever watched it: no one reached the</text>
-<text x="58" y="783" class="rule">episode threshold (sampled_only if someone tried)</text>
-<text x="58" y="806" class="knob">season_min_episodes_played 3</text>
+<text x="58" y="766" class="rule">Within the seasons kept ahead of a watcher</text>
+<text x="58" y="783" class="rule">(on S2 with 1 ahead: S3 stays), or specials</text>
+<text x="58" y="806" class="knob">seasons_kept_ahead 1</text>
 <line x1="394" y1="781" x2="448" y2="781" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="775" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="766" width="150" height="30" rx="15" class="pill"/>
-<text x="527" y="786" text-anchor="middle" class="pilltext">never played</text>
+<text x="527" y="786" text-anchor="middle" class="pilltext">protected</text>
 <line x1="218" y1="818" x2="218" y2="845" class="edge" marker-end="url(#arr)"/>
 <text x="226" y="837" class="edgelabel">no</text>
 </g>
-<g class="rung o-review">
+<g class="rung o-never">
 <circle cx="20" cy="885" r="13" class="num"/>
 <text x="20" y="889" text-anchor="middle" class="numtext">9</text>
 <rect x="42" y="848" width="352" height="74" rx="8" class="box"/>
 <rect x="42" y="848" width="5" height="74" rx="2" class="stripe"/>
-<text x="58" y="870" class="rule">Otherwise: watched once, but the show is idle, every</text>
-<text x="58" y="887" class="rule">watcher is past it, or it is too far ahead of them</text>
+<text x="58" y="870" class="rule">Nobody ever watched it: no one reached the</text>
+<text x="58" y="887" class="rule">episode threshold (sampled_only if someone tried)</text>
+<text x="58" y="910" class="knob">season_min_episodes_played 3</text>
 <line x1="394" y1="885" x2="448" y2="885" class="edge" marker-end="url(#arr)"/>
 <text x="423" y="879" text-anchor="middle" class="edgelabel">yes</text>
 <rect x="452" y="870" width="150" height="30" rx="15" class="pill"/>
-<text x="527" y="890" text-anchor="middle" class="pilltext">review cleanup</text>
+<text x="527" y="890" text-anchor="middle" class="pilltext">never played</text>
+<line x1="218" y1="922" x2="218" y2="949" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="941" class="edgelabel">no</text>
+</g>
+<g class="rung o-review">
+<circle cx="20" cy="989" r="13" class="num"/>
+<text x="20" y="993" text-anchor="middle" class="numtext">10</text>
+<rect x="42" y="952" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="952" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="974" class="rule">Otherwise: watched once, but the show is idle, every</text>
+<text x="58" y="991" class="rule">watcher is past it, or it is too far ahead of them</text>
+<line x1="394" y1="989" x2="448" y2="989" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="983" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="974" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="994" text-anchor="middle" class="pilltext">review cleanup</text>
 </g>
 </svg>
     <figcaption>One finding per season, but the verdict is the show's: rungs 2 to 4 hold every season of the show, and rungs 5 and 6 draw the line at the earliest season anyone is watching. A candidate season is unmonitored in Sonarr and its series tagged <code>deletion</code> on <code>jft mark --kind seasons</code>; series tagged transcoded or needtranscode, and series unmonitored as a whole, are never touched.</figcaption>
@@ -396,7 +426,7 @@ td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-n
 <div class="tables">
   <section>
     <h2>The knobs, with today's values</h2>
-    <div class="wrap"><table><thead><tr><th>Key</th><th>Value</th><th>Applies to</th><th>What it does</th></tr></thead><tbody><tr><td>inactivity_months</td><td>4</td><td>Both</td><td>The window: for movies, how long a watched film stays; for shows, how recent a play must be to count as actively watching.</td></tr><tr><td>unwatched_grace_months</td><td>2</td><td>Both</td><td>How long a new addition stays protected. For shows, measured from the show&#x27;s newest download and holding the whole show.</td></tr><tr><td>uhd_inactivity_months</td><td>3</td><td>Movies</td><td>The window for 4K files (height at or above uhd_min_height 2160).</td></tr><tr><td>popular_min_votes</td><td>13,400</td><td>Movies</td><td>TMDB votes; the top 10% of this library.</td></tr><tr><td>popular_min_popularity</td><td>50</td><td>Movies</td><td>TMDB popularity score; either threshold alone protects. null disables.</td></tr><tr><td>series_popular_min_votes</td><td>null</td><td>Seasons</td><td>IMDb votes as Sonarr reports them. Off: a show nobody is watching goes however popular it is. 370,000 was the top 10%.</td></tr><tr><td>active_min_episodes_played</td><td>1</td><td>Seasons</td><td>Episodes played inside the window for a user to count as actively watching (a resume position also counts).</td></tr><tr><td>season_min_episodes_played</td><td>3</td><td>Seasons</td><td>Episodes a user must have played for a season to count as watched in its history, or all of a shorter one.</td></tr><tr><td>seasons_kept_ahead</td><td>1</td><td>Seasons</td><td>Seasons kept after the one a watcher is on. On S2 with 1: S2 and S3 stay, S4 and later go; Jellyseerr re-requests them.</td></tr><tr><td>keep_whole_show_when_watched</td><td>false</td><td>Seasons</td><td>true: anyone actively watching any season keeps the entire show. false: only the watched season plus seasons_kept_ahead stay.</td></tr><tr><td>jellyfin_leaving_soon_collection</td><td>Leaving Soon</td><td>Both</td><td>The Jellyfin collection jft collection fills with what is about to leave; null disables it.</td></tr><tr><td>leaving_soon_warning_months</td><td>1</td><td>Both</td><td>How far ahead of the marks the collection runs: every window is shortened by this, so a title shows up a month before it becomes a candidate.</td></tr><tr><td>large_season_gib</td><td>50</td><td>Seasons</td><td>Flags transcode candidates; changes no verdict.</td></tr><tr><td>protect_watchlist_users</td><td>[]</td><td>Both</td><td>Usernames whose watchlist protects: anything on it is never a candidate. Empty switches the rule off.</td></tr><tr><td>protect_popular</td><td>true</td><td>Both</td><td>Whether popularity counts at all. false switches the rule off for movies and shows, whatever the vote thresholds say.</td></tr><tr><td>protect_favorites</td><td>true</td><td>Movies</td><td>Switch the favourite rule off. Favourites no longer keep a season; they show as a flag.</td></tr><tr><td>protect_in_progress</td><td>true</td><td>Both</td><td>Movies: the resume rule. Shows: whether a resume position counts as actively watching.</td></tr><tr><td>max_evidence_age_hours</td><td>48</td><td>Both</td><td>Older scans are doubt, not evidence.</td></tr><tr><td>radarr_keep_tag / sonarr_keep_tag</td><td>keep</td><td>Both</td><td>The tag that protects like a keep rule; on a series it holds the whole show.</td></tr></tbody></table></div>
+    <div class="wrap"><table><thead><tr><th>Key</th><th>Value</th><th>Applies to</th><th>What it does</th></tr></thead><tbody><tr><td>inactivity_months</td><td>4</td><td>Both</td><td>The window: for movies, how long a watched film stays; for shows, how recent a play must be to count as actively watching.</td></tr><tr><td>unwatched_grace_months</td><td>2</td><td>Both</td><td>How long a new addition stays protected. For shows, measured from the show&#x27;s newest download and holding the whole show.</td></tr><tr><td>uhd_inactivity_months</td><td>3</td><td>Movies</td><td>The window for 4K files (height at or above uhd_min_height 2160).</td></tr><tr><td>popular_min_votes</td><td>13,400</td><td>Movies</td><td>TMDB votes; the top 10% of this library.</td></tr><tr><td>popular_min_popularity</td><td>50</td><td>Movies</td><td>TMDB popularity score; either threshold alone protects. null disables.</td></tr><tr><td>series_popular_min_votes</td><td>null</td><td>Seasons</td><td>IMDb votes as Sonarr reports them. Off: a show nobody is watching goes however popular it is. 370,000 was the top 10%.</td></tr><tr><td>active_min_episodes_played</td><td>1</td><td>Seasons</td><td>Episodes played inside the window for a user to count as actively watching (a resume position also counts).</td></tr><tr><td>season_min_episodes_played</td><td>3</td><td>Seasons</td><td>Episodes a user must have played for a season to count as watched in its history, or all of a shorter one.</td></tr><tr><td>seasons_kept_ahead</td><td>1</td><td>Seasons</td><td>Seasons kept after the one a watcher is on. On S2 with 1: S2 and S3 stay, S4 and later go; Jellyseerr re-requests them.</td></tr><tr><td>keep_whole_show_when_watched</td><td>false</td><td>Seasons</td><td>true: anyone actively watching any season keeps the entire show. false: only the watched season plus seasons_kept_ahead stay.</td></tr><tr><td>jellyfin_leaving_soon_collection</td><td>Leaving Soon</td><td>Both</td><td>The Jellyfin collection jft collection fills with what is about to leave; null disables it.</td></tr><tr><td>leaving_soon_warning_months</td><td>1</td><td>Both</td><td>How far ahead of the marks the collection runs: every window is shortened by this, so a title shows up a month before it becomes a candidate.</td></tr><tr><td>large_season_gib</td><td>50</td><td>Seasons</td><td>Flags transcode candidates; changes no verdict.</td></tr><tr><td>protect_watchlist_users</td><td>[noah]</td><td>Both</td><td>Usernames whose watchlist protects: anything on it is never a candidate. Empty switches the rule off.</td></tr><tr><td>protect_watched_users</td><td>[noah]</td><td>Both</td><td>Usernames whose completed watches are kept for good: a movie played through, a season with every episode played.</td></tr><tr><td>protect_partially_watched_users</td><td>[]</td><td>Both</td><td>Usernames whose unfinished titles are kept with no time limit: a resume position, or some but not all episodes.</td></tr><tr><td>protect_popular</td><td>true</td><td>Both</td><td>Whether popularity counts at all. false switches the rule off for movies and shows, whatever the vote thresholds say.</td></tr><tr><td>protect_favorites</td><td>true</td><td>Movies</td><td>Switch the favourite rule off. Favourites no longer keep a season; they show as a flag.</td></tr><tr><td>protect_in_progress</td><td>true</td><td>Both</td><td>Movies: the resume rule. Shows: whether a resume position counts as actively watching.</td></tr><tr><td>max_evidence_age_hours</td><td>48</td><td>Both</td><td>Older scans are doubt, not evidence.</td></tr><tr><td>radarr_keep_tag / sonarr_keep_tag</td><td>keep</td><td>Both</td><td>The tag that protects like a keep rule; on a series it holds the whole show.</td></tr></tbody></table></div>
     <p class="note">Every row is a one-line edit in <code>policy.yaml</code>; <code>jft report</code> and <code>jft report --kind seasons</code> show the effect without touching a server. What needs code rather than a knob: the order of the rungs, the frontier logic itself, undated plays counting as watching, and a delete override for seasons a keep tag protects.</p>
   </section>
   <section>

@@ -469,6 +469,47 @@ def test_protect_popular_false_switches_the_rule_off_whatever_the_thresholds():
     assert off.category is Category.NEVER_PLAYED and off.tmdb_votes == 2_000_000
 
 
+def test_a_named_users_completed_movie_is_kept_however_long_ago():
+    old = [played("u1", LONG_AGO)]
+    assert evaluate(facts(states=old), ctx(), policy()).category is Category.REVIEW_CLEANUP
+    kept = evaluate(facts(states=old), ctx(), policy(protect_watched_users=["USER-u1"]))
+    assert kept.category is Category.PROTECTED and kept.reasons == ["watched_keep"]
+    assert "user-u1" not in kept.explanation  # the sentence names nobody
+    by_id = evaluate(facts(states=old), ctx(), policy(protect_watched_users=["u1"]))
+    assert by_id.reasons == ["watched_keep"]
+    other = evaluate(facts(states=old), ctx(), policy(protect_watched_users=["user-u2"]))
+    assert other.category is Category.REVIEW_CLEANUP  # someone else watched it
+    # Only completely watched: a resume position alone does not count for this list.
+    paused = [state("u1", resume_ticks=9_000, last_played_at=LONG_AGO)]
+    part = evaluate(facts(states=paused), ctx(), policy(protect_watched_users=["user-u1"]))
+    assert part.reasons != ["watched_keep"]
+
+
+def test_a_named_users_unfinished_movie_is_kept_with_no_time_limit():
+    paused = [state("u1", resume_ticks=9_000, last_played_at=LONG_AGO)]
+    stale = evaluate(facts(states=paused), ctx(), policy())
+    assert stale.category is Category.REVIEW_CLEANUP and "stale_resume" in stale.flags
+    kept = evaluate(
+        facts(states=paused), ctx(), policy(protect_partially_watched_users=["user-u1"])
+    )
+    assert kept.category is Category.PROTECTED and kept.reasons == ["partial_keep"]
+    # Finished titles belong to the other list, not this one.
+    done = evaluate(
+        facts(states=[played("u1", LONG_AGO)]),
+        ctx(),
+        policy(protect_partially_watched_users=["user-u1"]),
+    )
+    assert done.category is Category.REVIEW_CLEANUP
+
+
+def test_history_rules_sit_after_keep_and_doubt():
+    old = [played("u1", LONG_AGO)]
+    doubted = evaluate(
+        facts(states=old, users_failed=["u3"]), ctx(), policy(protect_watched_users=["user-u1"])
+    )
+    assert doubted.category is Category.INSUFFICIENT_DATA
+
+
 def test_popular_comes_after_favorite_and_before_recently_added():
     recent = NOW - relativedelta(months=1)
     rows = [radarr(tmdb_votes=50_000, file_added_at=recent)]

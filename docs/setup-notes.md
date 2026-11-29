@@ -172,6 +172,14 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
   entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
 
+## Watch-history protection (29 Nov 2026, decision 0020)
+
+- `protect_watched_users: [noah]`: everything noah watched completely is kept, to recommend
+  later. On scan 14 that holds 19 movies (193 GiB) and 35 seasons (725 GiB) that would
+  otherwise be candidates. `protect_partially_watched_users` is empty; with noah on it, 23
+  more seasons (428 GiB) would be kept.
+- The owner also set `protect_watchlist_users: [noah]`.
+
 ## Watchlist protection (29 Nov 2026, decision 0019)
 
 - A watchlist on this server is the per-user **Likes** flag (Jellyfin Enhanced / Tweaks

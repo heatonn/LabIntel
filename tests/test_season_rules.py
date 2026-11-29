@@ -191,6 +191,38 @@ def test_keep_whole_show_when_watched_keeps_every_season_for_one_watcher():
     )
 
 
+def test_a_named_users_completed_season_is_kept_however_long_ago():
+    done = [watched("u1", LONG_AGO, episodes=10)]  # all ten episodes
+    assert run(facts(states=done)).category is Category.REVIEW_CLEANUP
+    kept = run(facts(states=done), policy(protect_watched_users=["User-U1"]))
+    assert kept.category is Category.PROTECTED and kept.reasons == ["watched_keep"]
+    assert "user-u1" not in kept.explanation
+    # Nine of ten is not completely watched.
+    nearly = run(
+        facts(states=[watched("u1", LONG_AGO, episodes=9)]),
+        policy(protect_watched_users=["user-u1"]),
+    )
+    assert nearly.category is Category.REVIEW_CLEANUP
+    other = run(facts(states=done), policy(protect_watched_users=["user-u2"]))
+    assert other.category is Category.REVIEW_CLEANUP
+
+
+def test_a_named_users_unfinished_season_is_kept_with_no_time_limit():
+    partial = policy(protect_partially_watched_users=["user-u1"])
+    some = run(facts(states=[watched("u1", LONG_AGO, episodes=4)]), partial)
+    assert some.category is Category.PROTECTED and some.reasons == ["partial_keep"]
+    one = run(facts(states=[watched("u1", LONG_AGO, episodes=1)]), partial)
+    assert one.reasons == ["partial_keep"]  # even a single episode, below the threshold
+    resume = run(
+        facts(states=[state("u1", episodes_in_progress=1, last_played_at=LONG_AGO)]), partial
+    )
+    assert resume.reasons == ["partial_keep"]
+    done = run(facts(states=[watched("u1", LONG_AGO, episodes=10)]), partial)
+    assert done.category is Category.REVIEW_CLEANUP  # finished: the other list's business
+    untouched = run(facts(states=[state("u1")]), partial)
+    assert untouched.category is Category.NEVER_PLAYED
+
+
 def test_two_watchers_each_keep_their_next_season_and_the_gap_goes():
     six = dict(series_last_season=6, series_active_seasons=[1, 5])
     assert run(facts(**six, season_number=2)).reasons == ["show_watched"]

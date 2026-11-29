@@ -27,7 +27,7 @@ from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field
 
 from jft.config import Policy
-from jft.facts import EvidenceContext
+from jft.facts import EvidenceContext, is_named
 from jft.rules import GIB, Category
 from jft.season_facts import SeasonFacts, SeasonUserStateFact
 
@@ -252,6 +252,38 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             Category.PROTECTED,
             ["watchlist"],
             f"Protected: on the watchlist of {len(facts.watchlisted_by)} user(s) the policy names.",
+        )
+
+    # 2c. Watch history of the users the policy names (decision 0020). Completely watched:
+    # every episode of this season. Partly watched: some play or a resume position, not all.
+    total = facts.episode_count
+    finished = [
+        st
+        for st in facts.states
+        if total
+        and st.episodes_played >= total
+        and is_named(policy.protect_watched_users, st.user_id, st.user_name)
+    ]
+    if finished:
+        return finding(
+            Category.PROTECTED,
+            ["watched_keep"],
+            f"Protected: watched completely by {len(finished)} user(s) whose history the "
+            "policy keeps.",
+        )
+    started = [
+        st
+        for st in facts.states
+        if (st.episodes_played or st.episodes_in_progress)
+        and st.episodes_played < max(total, 1)
+        and is_named(policy.protect_partially_watched_users, st.user_id, st.user_name)
+    ]
+    if started:
+        return finding(
+            Category.PROTECTED,
+            ["partial_keep"],
+            f"Protected: partly watched by {len(started)} user(s) whose unfinished titles the "
+            "policy keeps.",
         )
 
     # 3. The show's newest download is inside the grace period: hold the whole show, so a

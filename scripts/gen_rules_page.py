@@ -8,7 +8,7 @@ import html
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "cleanup-rules.html"
-AS_OF = "29 November 2026 (decisions 0016 to 0019)"
+AS_OF = "29 November 2026 (decisions 0016 to 0020)"
 
 # (lines of rule text, outcome, knob text or None)
 MOVIES = [
@@ -28,7 +28,12 @@ MOVIES = [
     (
         ["On the watchlist of a user the policy names"],
         "protected",
-        "protect_watchlist_users []",
+        "protect_watchlist_users [noah]",
+    ),
+    (
+        ["A named user watched it completely, or (partial", "list) started it and never finished"],
+        "protected",
+        "protect_watched_users [noah] · protect_partially_watched_users []",
     ),
     (["Favourited by any in-scope user"], "protected", "protect_favorites true"),
     (
@@ -78,7 +83,15 @@ SEASONS = [
             "(a watchlisted series holds every season)",
         ],
         "protected",
-        "protect_watchlist_users []",
+        "protect_watchlist_users [noah]",
+    ),
+    (
+        [
+            "A named user watched every episode, or (partial",
+            "list) started the season and never finished",
+        ],
+        "protected",
+        "protect_watched_users [noah] · protect_partially_watched_users []",
     ),
     (
         ["The show's newest download is inside the", "grace period (holds the whole show)"],
@@ -271,9 +284,21 @@ KNOBS = [
     ("large_season_gib", "50", "Seasons", "Flags transcode candidates; changes no verdict."),
     (
         "protect_watchlist_users",
-        "[]",
+        "[noah]",
         "Both",
         "Usernames whose watchlist protects: anything on it is never a candidate. Empty switches the rule off.",
+    ),
+    (
+        "protect_watched_users",
+        "[noah]",
+        "Both",
+        "Usernames whose completed watches are kept for good: a movie played through, a season with every episode played.",
+    ),
+    (
+        "protect_partially_watched_users",
+        "[]",
+        "Both",
+        "Usernames whose unfinished titles are kept with no time limit: a resume position, or some but not all episodes.",
     ),
     (
         "protect_popular",

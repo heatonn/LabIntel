@@ -227,6 +227,28 @@ def _watchlist_lines(loaded: Policy, snapshot, watch) -> list[str]:
     return lines
 
 
+def _history_lines(loaded: Policy, snapshot) -> list[str]:
+    """Whose watch history the policy keeps, and any name that matches no user (0020)."""
+    known = {u.name.lower() for u in snapshot.users} | {
+        u.jellyfin_id.lower() for u in snapshot.users
+    }
+    lines = []
+    for key, what in (
+        ("protect_watched_users", "completely watched"),
+        ("protect_partially_watched_users", "partly watched"),
+    ):
+        names = getattr(loaded, key)
+        if not names:
+            continue
+        good = [n for n in names if n.strip().lower() in known]
+        bad = [n for n in names if n.strip().lower() not in known]
+        if good:
+            lines.append(f"History:   keeping everything {what} by {', '.join(good)}")
+        if bad:
+            lines.append(f"  {key} names no Jellyfin user: {', '.join(bad)} (check the spelling)")
+    return lines
+
+
 @app.command()
 def scan(
     dry_run: Annotated[
@@ -385,7 +407,7 @@ def scan(
             typer.echo(f"  failed: user {c.user_id} / library {c.library_id}: {c.error}")
     if shows_line:
         typer.echo(shows_line)
-    for line in _watchlist_lines(loaded, snapshot, watch):
+    for line in _watchlist_lines(loaded, snapshot, watch) + _history_lines(loaded, snapshot):
         typer.echo(line)
     if radarr_line:
         typer.echo(radarr_line)

@@ -121,6 +121,12 @@ class Policy(BaseModel):
     # watchlist of someone named here is never a candidate (decision 0019). On this server
     # a watchlist is the per-user "Likes" flag the Jellyfin Enhanced plugin sets.
     protect_watchlist_users: list[str] = Field(default_factory=list)
+    # Usernames whose watch history protects, however long ago it was (decision 0020).
+    # `protect_watched_users`: what they watched completely (a movie played through; every
+    # episode of a season). `protect_partially_watched_users`: what they started and did
+    # not finish, kept with no time limit.
+    protect_watched_users: list[str] = Field(default_factory=list)
+    protect_partially_watched_users: list[str] = Field(default_factory=list)
     # Popular online = likely to be watched later, so keep it (decision 0006). Either
     # threshold alone protects; set one to null to disable that half. `protect_popular`
     # false switches the rule off for movies and shows alike, whatever the thresholds say

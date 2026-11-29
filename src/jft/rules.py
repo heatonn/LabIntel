@@ -7,7 +7,7 @@ from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field
 
 from jft.config import Policy
-from jft.facts import EvidenceContext, MovieFacts
+from jft.facts import EvidenceContext, MovieFacts, is_named
 
 GIB = 1024**3
 
@@ -178,6 +178,35 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             Category.PROTECTED,
             ["watchlist"],
             f"Protected: on the watchlist of {len(facts.watchlisted_by)} user(s) the policy names.",
+        )
+
+    # 2c. Watch history of the users the policy names (decision 0020): what they watched
+    # completely is kept; what they started is kept for those on the partial list.
+    finished = [
+        st
+        for st in facts.states
+        if st.played and is_named(policy.protect_watched_users, st.user_id, st.user_name)
+    ]
+    if finished:
+        return finding(
+            Category.PROTECTED,
+            ["watched_keep"],
+            f"Protected: watched completely by {len(finished)} user(s) whose history the "
+            "policy keeps.",
+        )
+    started = [
+        st
+        for st in facts.states
+        if st.resume_ticks > 0
+        and not st.played
+        and is_named(policy.protect_partially_watched_users, st.user_id, st.user_name)
+    ]
+    if started:
+        return finding(
+            Category.PROTECTED,
+            ["partial_keep"],
+            f"Protected: partly watched by {len(started)} user(s) whose unfinished titles the "
+            "policy keeps.",
         )
 
     # 3. Favorite.

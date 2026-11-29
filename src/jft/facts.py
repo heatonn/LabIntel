@@ -105,6 +105,12 @@ def scope_users(users: list[User], policy: Policy) -> tuple[set[str], list[str],
     return in_scope, excluded, missing
 
 
+def is_named(names: list[str], user_id: str, user_name: str) -> bool:
+    """Does a policy list of usernames (any case) or Jellyfin user ids name this user?"""
+    wanted = {n.strip().lower() for n in names}
+    return user_name.lower() in wanted or user_id.lower() in wanted
+
+
 def watchlist_users(users: list[User], policy: Policy) -> dict[int, str]:
     """The users the policy names in protect_watchlist_users, as database id -> name.
     Matched on username (any case) or Jellyfin user id; a user gone from the server no
