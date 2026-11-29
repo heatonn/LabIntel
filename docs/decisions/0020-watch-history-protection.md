@@ -23,7 +23,7 @@ Both rules sit right after the watchlist rule in both ladders (after doubt and t
 rules, before everything else) and need no new data: the per-user states the scan already
 stores carry it. `jft scan` prints whose history is kept and warns about a name that
 matches no user. `policy.yaml` sets `protect_watched_users: [noah]`, as the owner asked;
-the partial list is empty.
+the owner then put noah on the partial list as well.
 
 | Decision | Instead of | Why |
 |---|---|---|
@@ -40,7 +40,10 @@ With `protect_watched_users: [noah]`: 19 movies (193 GiB) and 35 seasons (725 Gi
 kept that would otherwise be candidates, among them Oppenheimer, Sinners, Fullmetal
 Alchemist: Brotherhood S01, Cowboy Bebop S01 and Frieren S01. Candidates go from 609 to 607
 movies and 268 to 247 seasons (most of the kept titles were protected by something else
-already). Adding noah to the partial list would keep 23 more seasons (428 GiB) and no
-movies.
+already). With noah on the partial list too, 23 seasons (428 GiB) carry `partial_keep`,
+but 17 of them were protected anyway (someone is watching the show); the list rescues 6
+seasons (161 GiB) from candidacy: Dr. STONE S04, One-Punch Man S03, Oshi no Ko S01, Agents
+of the Four Seasons S01, Food Wars S01, High School DxD S02. No movies: noah has no
+unfinished movie. The owner added noah to the list the same day.
 
 Tests: both rules for movies and seasons, name matching, precedence. 317 tests.

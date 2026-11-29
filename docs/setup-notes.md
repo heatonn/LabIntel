@@ -176,8 +176,9 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 
 - `protect_watched_users: [noah]`: everything noah watched completely is kept, to recommend
   later. On scan 14 that holds 19 movies (193 GiB) and 35 seasons (725 GiB) that would
-  otherwise be candidates. `protect_partially_watched_users` is empty; with noah on it, 23
-  more seasons (428 GiB) would be kept.
+  otherwise be candidates. The owner also set `protect_partially_watched_users: [noah]`: 28
+  seasons noah started and did not finish, of which 6 (161 GiB) would otherwise be
+  candidates; the rest were protected already. No unfinished movies.
 - The owner also set `protect_watchlist_users: [noah]`.
 
 ## Watchlist protection (29 Nov 2026, decision 0019)

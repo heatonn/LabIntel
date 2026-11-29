@@ -34,6 +34,6 @@ protect_popular: true   # Whether popularity counts at all (movies and shows). f
 protect_favorites: true # If anyone has a show/movie favorite, whether to keep.
 protect_watchlist_users: [noah]  # Usernames whose watchlist protects a movie or show, e.g. [noah]. Empty = off
 protect_watched_users: [noah]    # Keep everything these users have COMPLETELY watched (movie played through; every episode of a season). Empty = off
-protect_partially_watched_users: []  # Keep forever what these users started but did not finish. Empty = off
+protect_partially_watched_users: [noah]  # Keep forever what these users started but did not finish. Empty = off
 protect_in_progress: true # In progress watch counts as a full watch
 max_evidence_age_hours: 48 # If evidence is more than X hours old, prompt a rescan of the library
