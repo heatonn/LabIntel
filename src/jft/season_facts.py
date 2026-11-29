@@ -35,7 +35,7 @@ from jft.db.schema import (
     UserSeriesState,
 )
 from jft.db.store import Store
-from jft.facts import EvidenceContext, ExclusionFact, scope_users
+from jft.facts import EvidenceContext, ExclusionFact, scope_users, watchlist_users, watchlists
 
 
 class SeasonUserStateFact(BaseModel):
@@ -94,6 +94,9 @@ class SeasonFacts(BaseModel):
     # included), and the newest season's earliest file import, for the show-level grace.
     series_active_seasons: list[int] = Field(default_factory=list)
     series_latest_added: datetime | None = None
+    # Names of the policy's protect_watchlist_users with the series, this season or one of
+    # its episodes on their watchlist (decision 0019).
+    watchlisted_by: list[str] = Field(default_factory=list)
     states: list[SeasonUserStateFact]  # in-scope users with any row in the season
     users_checked: list[str]
     users_failed: list[str]
@@ -225,6 +228,20 @@ def load_season_facts(
                         if prev is None or se.earliest_file_added_at > prev:
                             latest_added[ss.series_id] = se.earliest_file_added_at
 
+        # Watchlists of the users the policy names. A series on a watchlist covers every
+        # season; a season or an episode covers its own season.
+        watched = watchlists(s, watchlist_users(users, policy))
+        watch_series: dict[int, set[str]] = defaultdict(set)
+        watch_season: dict[tuple[int, int | None], set[str]] = defaultdict(set)
+        if watched:
+            for row in series_rows.values():
+                watch_series[row.id] |= watched.get(row.jellyfin_id, set())
+            for key, row in seasons.items():
+                watch_season[key] |= watched.get(row.jellyfin_id, set())
+            for key, eps_ in episodes.items():
+                for ep in eps_:
+                    watch_season[key] |= watched.get(ep.jellyfin_id, set())
+
         # The universe: every Jellyfin season, plus Sonarr seasons with files that Jellyfin
         # has no season item for (none on the real server, but the rules should see them).
         keys: set[tuple[int, int | None]] = set(seasons) | set(episodes)
@@ -297,6 +314,7 @@ def load_season_facts(
                     series_last_season=max(numbers) if numbers else None,
                     series_active_seasons=sorted(active_by_series.get(sid, set())),
                     series_latest_added=latest_added.get(sid, series.first_seen_at),
+                    watchlisted_by=sorted(watch_series[sid] | watch_season[(sid, num)]),
                     states=states,
                     users_checked=sorted(checked),
                     users_failed=sorted(failed),

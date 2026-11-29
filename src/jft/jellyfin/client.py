@@ -206,6 +206,32 @@ class JellyfinClient:
         """Fetch full details for specific movies, as seen by one user."""
         return self.items_by_id(user_id, library_id, ids, "Movie", MOVIE_FIELDS)
 
+    def liked_items(self, user_id: str) -> list[MovieItem]:
+        """The movies, series, seasons and episodes a user has "liked".
+
+        Jellyfin has no watchlist of its own; the Jellyfin Enhanced plugin on this server
+        stores one as the per-user Likes flag, which the `filters=Likes` query returns
+        (decision 0019). Ids, names and types only.
+        """
+        found: list[MovieItem] = []
+        start = 0
+        while True:
+            params = {
+                "userId": user_id,
+                "filters": "Likes",
+                "recursive": "true",
+                "includeItemTypes": "Movie,Series,Season,Episode",
+                "enableUserData": "false",
+                "enableImages": "false",
+                "startIndex": start,
+                "limit": self.state_page_size,
+            }
+            page = self._parse(ItemsPage, self._get("/Items", params), "/Items")
+            found.extend(page.items)
+            start += len(page.items)
+            if not page.items or start >= page.total_record_count:
+                return found
+
     # -- collections (reads work on any client; writes only with writable_collection) -------
 
     def find_collection(self, name: str) -> str | None:

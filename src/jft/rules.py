@@ -172,6 +172,14 @@ def evaluate(facts: MovieFacts, ctx: EvidenceContext, policy: Policy) -> Finding
             f"Protected by the {policy.radarr_keep_tag!r} tag in Radarr.",
         )
 
+    # 2b. On the watchlist of a user the policy names (decision 0019).
+    if facts.watchlisted_by:
+        return finding(
+            Category.PROTECTED,
+            ["watchlist"],
+            f"Protected: on the watchlist of {len(facts.watchlisted_by)} user(s) the policy names.",
+        )
+
     # 3. Favorite.
     if policy.protect_favorites:
         fans = [st.user_name for st in facts.states if st.is_favorite]

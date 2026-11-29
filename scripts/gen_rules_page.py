@@ -8,7 +8,7 @@ import html
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "cleanup-rules.html"
-AS_OF = "25 November 2026 (decisions 0016 and 0017)"
+AS_OF = "29 November 2026 (decisions 0016 to 0019)"
 
 # (lines of rule text, outcome, knob text or None)
 MOVIES = [
@@ -24,6 +24,11 @@ MOVIES = [
         ["Keep rule or snooze from jft keep / snooze,", "or the keep tag in Radarr"],
         "protected",
         "radarr_keep_tag keep",
+    ),
+    (
+        ["On the watchlist of a user the policy names"],
+        "protected",
+        "protect_watchlist_users []",
     ),
     (["Favourited by any in-scope user"], "protected", "protect_favorites true"),
     (
@@ -66,6 +71,14 @@ SEASONS = [
         ],
         "protected",
         "sonarr_keep_tag keep",
+    ),
+    (
+        [
+            "On the watchlist of a user the policy names",
+            "(a watchlisted series holds every season)",
+        ],
+        "protected",
+        "protect_watchlist_users []",
     ),
     (
         ["The show's newest download is inside the", "grace period (holds the whole show)"],
@@ -256,6 +269,12 @@ KNOBS = [
         "How far ahead of the marks the collection runs: every window is shortened by this, so a title shows up a month before it becomes a candidate.",
     ),
     ("large_season_gib", "50", "Seasons", "Flags transcode candidates; changes no verdict."),
+    (
+        "protect_watchlist_users",
+        "[]",
+        "Both",
+        "Usernames whose watchlist protects: anything on it is never a candidate. Empty switches the rule off.",
+    ),
     (
         "protect_popular",
         "true",

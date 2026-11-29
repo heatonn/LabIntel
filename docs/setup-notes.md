@@ -172,6 +172,13 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 - Estimate on scan 9: 281 candidate seasons, 5,543 GiB (was 3,819); 138 of 261 shows go
   entirely, among them The Boys, Dexter, House of the Dragon, True Detective and Arcane.
 
+## Watchlist protection (29 Nov 2026, decision 0019)
+
+- A watchlist on this server is the per-user **Likes** flag (Jellyfin Enhanced / Tweaks
+  plugins): `filters=Likes` returned 40 movies and series for noah. No native endpoint.
+- `protect_watchlist_users` in `policy.yaml` names whose watchlist protects; empty today.
+  The scan stores every user's list, so adding a name needs no rescan after the first.
+
 ## Jellyfin 12.4 and the DNS dropout (28 Nov 2026, decision 0018)
 
 - The server was updated to **Jellyfin 12.4.0**. `jft check` and a full movie pass work

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -49,11 +49,13 @@ from jft.db.schema import (
     UserEpisodeState,
     UserItemState,
     UserSeriesState,
+    WatchlistItem,
 )
 from jft.radarr.fetch import RadarrSnapshot
 from jft.scan import CoverageStatus, Snapshot
 from jft.shows import ShowsSnapshot
 from jft.sonarr.fetch import SonarrSnapshot
+from jft.watchlist import WatchlistSnapshot
 
 
 def _basename(path: str) -> str:
@@ -967,6 +969,35 @@ class Store:
             if row is not None:
                 row.tags = list(tags)
                 s.commit()
+
+    # -- watchlists (decision 0019) -------------------------------------------------------
+
+    def save_watchlists(self, snapshot: WatchlistSnapshot, scan_id: int) -> int:
+        """Replace the watchlist rows of every user whose list was fetched; a user whose
+        request failed keeps the rows of the previous scan. Returns the rows written."""
+        with self.session() as s:
+            users = {u.jellyfin_id: u for u in s.scalars(select(User)).all()}
+            fetched = [users[j].id for j in snapshot.fetched_users if j in users]
+            if fetched:
+                s.execute(delete(WatchlistItem).where(WatchlistItem.user_id.in_(fetched)))
+            written = 0
+            for rec in snapshot.items:
+                user = users.get(rec.user_id)
+                if user is None:
+                    continue
+                s.add(
+                    WatchlistItem(
+                        user_id=user.id,
+                        jellyfin_item_id=rec.item_id,
+                        item_type=rec.item_type,
+                        title=rec.title,
+                        observed_at=snapshot.fetched_at,
+                        scan_id=scan_id,
+                    )
+                )
+                written += 1
+            s.commit()
+            return written
 
     # -- Jellyfin collection journal (decision 0017) -------------------------------------
 

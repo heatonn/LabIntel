@@ -27,6 +27,7 @@ from jft.shows import fetch_shows
 from jft.sonarr import marks
 from jft.sonarr.client import SonarrClient, SonarrError
 from jft.sonarr.fetch import fetch_sonarr
+from jft.watchlist import fetch_watchlists
 
 
 class ReportFormat(StrEnum):
@@ -195,6 +196,37 @@ def check(
                 typer.echo(f"Sonarr:    FAILED - {e}")
 
 
+def _watchlist_lines(loaded: Policy, snapshot, watch) -> list[str]:
+    """What the scan says about the watchlists the policy protects (decision 0019)."""
+    if not loaded.protect_watchlist_users:
+        return []
+    by_key = {u.name.lower(): u for u in snapshot.users}
+    by_key.update({u.jellyfin_id.lower(): u for u in snapshot.users})
+    counts: dict[str, int] = {}
+    for rec in watch.items:
+        counts[rec.user_id] = counts.get(rec.user_id, 0) + 1
+    parts, unknown, failed = [], [], []
+    for name in loaded.protect_watchlist_users:
+        user = by_key.get(name.strip().lower())
+        if user is None:
+            unknown.append(name)
+        elif user.jellyfin_id in watch.failed_users:
+            failed.append(user.name)
+        else:
+            parts.append(f"{user.name} {counts.get(user.jellyfin_id, 0)}")
+    lines = ["Watchlist: protecting " + (", ".join(parts) if parts else "nothing") + " item(s)"]
+    if failed:
+        lines.append(
+            f"  could not read the watchlist of {', '.join(failed)}; the previous one still applies"
+        )
+    if unknown:
+        lines.append(
+            f"  protect_watchlist_users names no Jellyfin user: {', '.join(unknown)} "
+            "(check the spelling)"
+        )
+    return lines
+
+
 @app.command()
 def scan(
     dry_run: Annotated[
@@ -249,6 +281,9 @@ def scan(
                     progress=lambda line: typer.echo(line, err=True),
                     libraries=loaded.libraries,
                 )
+            watch = fetch_watchlists(
+                client, snapshot.users, progress=lambda line: typer.echo(line, err=True)
+            )
         except JellyfinError as e:
             if store is not None and scan_id is not None:
                 store.fail_scan(scan_id, str(e))
@@ -277,6 +312,7 @@ def scan(
                     else ""
                 )
             )
+        store.save_watchlists(watch, scan_id)
     elif shows is not None:
         shows_line = (
             f"Shows:     {len(shows.series)} series, {len(shows.episodes)} episodes, "
@@ -349,6 +385,8 @@ def scan(
             typer.echo(f"  failed: user {c.user_id} / library {c.library_id}: {c.error}")
     if shows_line:
         typer.echo(shows_line)
+    for line in _watchlist_lines(loaded, snapshot, watch):
+        typer.echo(line)
     if radarr_line:
         typer.echo(radarr_line)
     if sonarr_line:

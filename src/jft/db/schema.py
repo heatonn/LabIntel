@@ -493,6 +493,22 @@ class JellyfinCollectionAction(Base):
     error: Mapped[str | None] = mapped_column(String)
 
 
+class WatchlistItem(Base):
+    """One item on one user's watchlist, as of the last scan that read that user's list
+    (revision 0008, decision 0019). Current state, not history: a user's rows are replaced
+    whenever their list is fetched again."""
+
+    __tablename__ = "watchlist_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    jellyfin_item_id: Mapped[str] = mapped_column(String, index=True)
+    item_type: Mapped[str | None] = mapped_column(String)  # Movie / Series / Season / Episode
+    title: Mapped[str] = mapped_column(String)
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id"))
+
+
 class SeasonExclusion(Base):
     """A manual keep rule or snooze on one season (revision 0006). Toolkit state only."""
 

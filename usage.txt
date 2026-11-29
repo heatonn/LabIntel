@@ -140,6 +140,7 @@ KEEPING SOMETHING
 Any of these protects a title from being marked:
   - someone watches it (the next mark and collection runs undo the mark)
   - jft keep / jft snooze
+  - it is on the watchlist of a user listed in protect_watchlist_users (policy.yaml)
   - the "keep" tag on the movie in Radarr or the series in Sonarr
 
 

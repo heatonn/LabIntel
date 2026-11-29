@@ -21,6 +21,7 @@ from jft.db.schema import (
     ScanStatus,
     User,
     UserItemState,
+    WatchlistItem,
 )
 from jft.db.store import Store
 
@@ -77,6 +78,8 @@ class MovieFacts(BaseModel):
     users_failed: list[str]  # in-scope users whose request for one of its libraries failed
     exclusions: list[ExclusionFact]  # active or expired, never removed ones
     radarr: list[RadarrFact]
+    # Names of the policy's protect_watchlist_users who have this on their watchlist.
+    watchlisted_by: list[str] = Field(default_factory=list)
 
 
 class EvidenceContext(BaseModel):
@@ -100,6 +103,28 @@ def scope_users(users: list[User], policy: Policy) -> tuple[set[str], list[str],
     excluded = sorted(u.jellyfin_id for u in present if u.jellyfin_id not in in_scope)
     missing = sorted(u.jellyfin_id for u in users if u.missing_since is not None)
     return in_scope, excluded, missing
+
+
+def watchlist_users(users: list[User], policy: Policy) -> dict[int, str]:
+    """The users the policy names in protect_watchlist_users, as database id -> name.
+    Matched on username (any case) or Jellyfin user id; a user gone from the server no
+    longer counts."""
+    wanted = {n.strip().lower() for n in policy.protect_watchlist_users}
+    return {
+        u.id: u.name
+        for u in users
+        if u.missing_since is None and (u.name.lower() in wanted or u.jellyfin_id.lower() in wanted)
+    }
+
+
+def watchlists(s, named: dict[int, str]) -> dict[str, set[str]]:
+    """Jellyfin item id -> names of the named users who have it on their watchlist."""
+    found: dict[str, set[str]] = {}
+    if not named:
+        return found
+    for w in s.scalars(select(WatchlistItem).where(WatchlistItem.user_id.in_(named))).all():
+        found.setdefault(w.jellyfin_item_id, set()).add(named[w.user_id])
+    return found
 
 
 def load_facts(
@@ -144,6 +169,8 @@ def load_facts(
         radarr: dict[int, list[RadarrMovie]] = {}
         for r in s.scalars(select(RadarrMovie).where(RadarrMovie.movie_id.is_not(None))).all():
             radarr.setdefault(r.movie_id, []).append(r)
+
+        watched = watchlists(s, watchlist_users(users, policy))
 
         facts: list[MovieFacts] = []
         for movie in s.scalars(select(Movie).order_by(Movie.id)).all():
@@ -212,6 +239,7 @@ def load_facts(
                         )
                         for r in radarr.get(movie.id, [])
                     ],
+                    watchlisted_by=sorted(watched.get(movie.jellyfin_item_id, ())),
                 )
             )
         return ctx, facts

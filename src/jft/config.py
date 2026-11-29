@@ -117,6 +117,10 @@ class Policy(BaseModel):
     )
     protect_favorites: bool = True
     protect_in_progress: bool = True
+    # Jellyfin usernames (or user ids) whose watchlist protects a title: anything on the
+    # watchlist of someone named here is never a candidate (decision 0019). On this server
+    # a watchlist is the per-user "Likes" flag the Jellyfin Enhanced plugin sets.
+    protect_watchlist_users: list[str] = Field(default_factory=list)
     # Popular online = likely to be watched later, so keep it (decision 0006). Either
     # threshold alone protects; set one to null to disable that half. `protect_popular`
     # false switches the rule off for movies and shows alike, whatever the thresholds say

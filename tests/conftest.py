@@ -63,6 +63,8 @@ class FakeJellyfin:
         # (user_id, library_id) -> TotalRecordCount override
         self.reported_totals: dict[tuple[str, str], int] = {}
 
+        # user id -> HTTP status for that user's watchlist (filters=Likes) request
+        self.watchlist_failures: dict[str, int] = {}
         # Collections (BoxSets): id -> {"Name", "Items": [item ids]}; writes are recorded.
         self.collections: dict[str, dict] = {}
         self.collection_writes: list[tuple[str, str, dict]] = []  # (method, path, params)
@@ -141,6 +143,22 @@ class FakeJellyfin:
                 }
                 for i in self.collections[params["parentId"]]["Items"]
             ]
+            return self._json({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
+        if params.get("filters") == "Likes":  # a user's watchlist, across every library
+            user = params["userId"]
+            if user in self.watchlist_failures:
+                return httpx.Response(self.watchlist_failures[user])
+            types = set(params.get("includeItemTypes", "").split(","))
+            found, seen = [], set()
+            for (uid, _lib), items in self.items.items():
+                for i in items:
+                    liked = i.get("UserData", {}).get("Likes")
+                    if uid == user and liked and i["Id"] not in seen:
+                        if i.get("Type", "Movie") in types:
+                            seen.add(i["Id"])
+                            found.append(
+                                {"Id": i["Id"], "Name": i["Name"], "Type": i.get("Type", "Movie")}
+                            )
             return self._json({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
         key = (params["userId"], params["parentId"])
         if key in self.item_failures:

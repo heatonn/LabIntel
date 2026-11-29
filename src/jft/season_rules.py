@@ -245,6 +245,15 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             f"Protected by the {policy.sonarr_keep_tag!r} tag on the series in Sonarr.",
         )
 
+    # 2b. On the watchlist of a user the policy names: the series, this season, or one of
+    # its episodes (decision 0019). A watchlisted series holds every season.
+    if facts.watchlisted_by:
+        return finding(
+            Category.PROTECTED,
+            ["watchlist"],
+            f"Protected: on the watchlist of {len(facts.watchlisted_by)} user(s) the policy names.",
+        )
+
     # 3. The show's newest download is inside the grace period: hold the whole show, so a
     # request nobody has opened yet gets its chance and the show never goes in pieces.
     grace = now - relativedelta(months=policy.unwatched_grace_months)

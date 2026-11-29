@@ -38,6 +38,7 @@ def test_pre_migration_database_is_stamped_then_upgraded(tmp_path):
         "0005",
         "0006",
         "0007",
+        "0008",
     ]  # stamped as 0001, then only the newer revisions
     assert current_revision(engine) == head_revision()
     assert "tags" in {c["name"] for c in inspect(engine).get_columns("radarr_movies")}
@@ -77,5 +78,6 @@ def test_store_opens_and_reports_applied_migrations(tmp_path):
         "0005",
         "0006",
         "0007",
+        "0008",
     ]
     assert Store(tmp_path / "test.db").applied_migrations == []
