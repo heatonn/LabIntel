@@ -36,11 +36,11 @@ the owner then put noah on the partial list as well.
 
 ## Effect on the real server (scan 14)
 
-With `protect_watched_users: [noah]`: 19 movies (193 GiB) and 35 seasons (725 GiB) are
-kept that would otherwise be candidates, among them Oppenheimer, Sinners, Fullmetal
-Alchemist: Brotherhood S01, Cowboy Bebop S01 and Frieren S01. Candidates go from 609 to 607
-movies and 268 to 247 seasons (most of the kept titles were protected by something else
-already). With noah on the partial list too, 23 seasons (428 GiB) carry `partial_keep`,
+With `protect_watched_users: [noah]`: 19 movies (193 GiB) and 35 seasons (725 GiB) carry
+`watched_keep`, among them Oppenheimer, Sinners, Fullmetal Alchemist: Brotherhood S01,
+Cowboy Bebop S01 and Frieren S01. Most were protected by another rule already; the list
+rescues 2 movies and 21 seasons from candidacy (609 to 607 movies, 268 to 247 seasons).
+With noah on the partial list too, 23 seasons (428 GiB) carry `partial_keep`,
 but 17 of them were protected anyway (someone is watching the show); the list rescues 6
 seasons (161 GiB) from candidacy: Dr. STONE S04, One-Punch Man S03, Oshi no Ko S01, Agents
 of the Four Seasons S01, Food Wars S01, High School DxD S02. No movies: noah has no
