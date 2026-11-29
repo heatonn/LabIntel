@@ -176,9 +176,10 @@ seasons over 50 GiB hold 2,167 GiB: the transcode route. Owner applied the first
 
 - `protect_watched_users: [noah]`: everything noah watched completely is kept, to recommend
   later. On scan 14 that covers 19 movies (193 GiB) and 35 seasons (725 GiB), of which 2
-  movies and 21 seasons would otherwise be candidates. The owner also set `protect_partially_watched_users: [noah]`: 28
-  seasons noah started and did not finish, of which 6 (161 GiB) would otherwise be
-  candidates; the rest were protected already. No unfinished movies.
+  movies and 21 seasons would otherwise be candidates. The owner also set `protect_partially_watched_users: [noah]` and
+  ruled that a season counts as started only from 3 played episodes ("if it's only 1 and I
+  want to watch it I'll add it to the watchlist"): 10 seasons qualify, 2 of them otherwise
+  candidates (Dr. STONE S04, One-Punch Man S03). No unfinished movies.
 - The owner also set `protect_watchlist_users: [noah]`.
 
 ## Watchlist protection (29 Nov 2026, decision 0019)

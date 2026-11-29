@@ -271,11 +271,13 @@ def evaluate_season(facts: SeasonFacts, ctx: EvidenceContext, policy: Policy) ->
             f"Protected: watched completely by {len(finished)} user(s) whose history the "
             "policy keeps.",
         )
+    # "Started" needs the same episode threshold as "watched" (owner, 29 Nov 2026): one
+    # episode tried months ago is not watching; a season worth keeping on less than that
+    # goes on the watchlist instead.
     started = [
         st
         for st in facts.states
-        if (st.episodes_played or st.episodes_in_progress)
-        and st.episodes_played < max(total, 1)
+        if threshold <= st.episodes_played < total
         and is_named(policy.protect_partially_watched_users, st.user_id, st.user_name)
     ]
     if started:

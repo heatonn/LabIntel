@@ -33,7 +33,7 @@ MOVIES = [
     (
         ["A named user watched it completely, or (partial", "list) started it and never finished"],
         "protected",
-        "protect_watched_users [noah] · protect_partially_watched_users []",
+        "protect_watched_users [noah] · protect_partially_watched_users [noah]",
     ),
     (["Favourited by any in-scope user"], "protected", "protect_favorites true"),
     (
@@ -91,7 +91,7 @@ SEASONS = [
             "list) started the season and never finished",
         ],
         "protected",
-        "protect_watched_users [noah] · protect_partially_watched_users []",
+        "protect_watched_users [noah] · protect_partially_watched_users [noah]",
     ),
     (
         ["The show's newest download is inside the", "grace period (holds the whole show)"],
@@ -296,9 +296,9 @@ KNOBS = [
     ),
     (
         "protect_partially_watched_users",
-        "[]",
+        "[noah]",
         "Both",
-        "Usernames whose unfinished titles are kept with no time limit: a resume position, or some but not all episodes.",
+        "Usernames whose unfinished titles are kept with no time limit: a movie with a resume position, or a season with at least 3 episodes played but not all.",
     ),
     (
         "protect_popular",

@@ -211,12 +211,19 @@ def test_a_named_users_unfinished_season_is_kept_with_no_time_limit():
     partial = policy(protect_partially_watched_users=["user-u1"])
     some = run(facts(states=[watched("u1", LONG_AGO, episodes=4)]), partial)
     assert some.category is Category.PROTECTED and some.reasons == ["partial_keep"]
-    one = run(facts(states=[watched("u1", LONG_AGO, episodes=1)]), partial)
-    assert one.reasons == ["partial_keep"]  # even a single episode, below the threshold
+    three = run(facts(states=[watched("u1", LONG_AGO, episodes=3)]), partial)
+    assert three.reasons == ["partial_keep"]  # exactly the threshold counts
+    # Fewer than season_min_episodes_played is sampling, not watching: not kept.
+    two = run(facts(states=[watched("u1", LONG_AGO, episodes=2)]), partial)
+    assert two.category is Category.NEVER_PLAYED and two.reasons == ["sampled_only"]
     resume = run(
         facts(states=[state("u1", episodes_in_progress=1, last_played_at=LONG_AGO)]), partial
     )
-    assert resume.reasons == ["partial_keep"]
+    assert resume.category is Category.NEVER_PLAYED  # a paused first episode alone: no
+    five = policy(protect_partially_watched_users=["user-u1"], season_min_episodes_played=5)
+    assert run(facts(states=[watched("u1", LONG_AGO, episodes=4)]), five).reasons != [
+        "partial_keep"
+    ]  # the threshold is the policy's
     done = run(facts(states=[watched("u1", LONG_AGO, episodes=10)]), partial)
     assert done.category is Category.REVIEW_CLEANUP  # finished: the other list's business
     untouched = run(facts(states=[state("u1")]), partial)
