@@ -1,0 +1,39 @@
+policy_version: 1
+inactivity_months: 4
+unwatched_grace_months: 2  # Prevents people from adding items and never watching them
+libraries:                 # library names to scan; "all" = every movies-type library
+  - Movies
+  - Ornelas' Oddities      # mixed-content; only its Movie items are scanned
+  - Shows                  # tvshows libraries go through the shows scan (V0.2)
+  - Anime
+user_scope: all            # [all] or provide a list of jellyfin user ids.
+uhd_inactivity_months: 3   # 4K files get half duration as they cost far more space
+uhd_min_height: 2160
+popular_min_votes: 13400   # TMDB votes; the top 10% of movies should sit around here
+popular_min_popularity: 50 # TMDB popularity score. Null to disable
+radarr_keep_tag: keep      # Tag searched in radarr to keep a movie past the deadline
+radarr_deletion_tag: deletion # Deletion Tag in radarr
+radarr_transcode_tag: transcode # Transcode Tag in radarr
+
+# Shows are judged as a whole (decision 0016, 24 Nov 2026): a season is kept only while
+# someone is actively watching it or an earlier season; otherwise the whole show goes at once.
+season_min_episodes_played: 3     # Needs at least X episodes played to count as a watch.
+active_min_episodes_played: 1     # Episodes played inside the window for someone to count as actively watching (or a resume position)
+seasons_kept_ahead: 1             # On S2 keep S2 and S3 only; Jellyseerr re-requests the next season as someone finishes
+keep_whole_show_when_watched: true # true: anyone watching any season keeps the entire show instead of season + seasons_kept_ahead
+jellyfin_leaving_soon_collection: Leaving Soon  # Jellyfin collection of what is about to leave (jft collection); null disables
+leaving_soon_warning_months: 1    # The collection runs this far ahead of the marks: a month's warning to watch it
+large_season_gib: 50               # flag seasons this big as transcode candidates
+series_popular_min_votes: null     # IMDb votes. Off: popularity does not keep a show nobody is watching (0016)
+sonarr_keep_tag: keep              # Sonarr keep tag
+sonarr_deletion_tag: deletion
+sonarr_need_transcode_tag: needtranscode
+sonarr_transcoded_tags: [transcoded, transcodedgoodqual] # Both of my already made tags from before
+
+protect_popular: true   # Whether popularity counts at all (movies and shows). false ignores the vote thresholds below
+protect_favorites: true # If anyone has a show/movie favorite, whether to keep.
+protect_watchlist_users: [noah]  # Usernames whose watchlist protects a movie or show, e.g. [noah]. Empty = off
+protect_watched_users: [noah]    # Keep everything these users have COMPLETELY watched (movie played through; every episode of a season). Empty = off
+protect_partially_watched_users: [noah]  # Keep forever what these users started but did not finish. Empty = off
+protect_in_progress: true # In progress watch counts as a full watch
+max_evidence_age_hours: 48 # If evidence is more than X hours old, prompt a rescan of the library

@@ -1,0 +1,10 @@
+{
+  "seriesId": 7,
+  "seasonNumber": 1,
+  "relativePath": "Season 01/Example Show - S01E01.mkv",
+  "path": "/data/tv/Example Show/Season 01/Example Show - S01E01.mkv",
+  "size": 2147483648,
+  "dateAdded": "2025-04-21T03:00:00Z",
+  "quality": {"quality": {"id": 6, "name": "Bluray-720p", "resolution": 720}},
+  "id": 7001
+}

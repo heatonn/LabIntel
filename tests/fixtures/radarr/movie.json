@@ -1,0 +1,36 @@
+{
+  "title": "Example Movie",
+  "originalTitle": "Example Movie",
+  "sortTitle": "example movie",
+  "sizeOnDisk": 19756849152,
+  "status": "released",
+  "year": 2019,
+  "hasFile": true,
+  "path": "/data/movies/Example Movie (2019)",
+  "qualityProfileId": 4,
+  "monitored": true,
+  "minimumAvailability": "released",
+  "runtime": 118,
+  "tmdbId": 1001,
+  "imdbId": "tt0000001",
+  "added": "2024-03-10T18:22:41Z",
+  "tags": [],
+  "popularity": 12.345,
+  "ratings": {
+    "imdb": {"votes": 48213, "value": 7.4, "type": "user"},
+    "tmdb": {"votes": 3120, "value": 7.1, "type": "user"}
+  },
+  "movieFile": {
+    "movieId": 12,
+    "relativePath": "Example Movie (2019).mkv",
+    "path": "/data/movies/Example Movie (2019)/Example Movie (2019).mkv",
+    "size": 19756849152,
+    "dateAdded": "2024-03-11T02:05:17Z",
+    "quality": {
+      "quality": {"id": 7, "name": "Bluray-1080p", "source": "bluray", "resolution": 1080},
+      "revision": {"version": 1, "real": 0, "isRepack": false}
+    },
+    "id": 34
+  },
+  "id": 12
+}

@@ -1,0 +1,36 @@
+{
+  "title": "Example Show",
+  "sortTitle": "example show",
+  "status": "ended",
+  "ended": true,
+  "overview": "An example.",
+  "year": 2015,
+  "path": "/data/tv/Example Show",
+  "seasonFolder": true,
+  "monitored": true,
+  "tvdbId": 300001,
+  "imdbId": "tt0300001",
+  "titleSlug": "example-show",
+  "seriesType": "standard",
+  "added": "2025-04-20T09:12:00Z",
+  "ratings": {"votes": 8200, "value": 8.1},
+  "tags": [],
+  "seasons": [
+    {
+      "seasonNumber": 0,
+      "monitored": false,
+      "statistics": {"episodeFileCount": 0, "episodeCount": 2, "totalEpisodeCount": 2, "sizeOnDisk": 0, "percentOfEpisodes": 0}
+    },
+    {
+      "seasonNumber": 1,
+      "monitored": true,
+      "statistics": {"previousAiring": "2015-10-01T00:00:00Z", "episodeFileCount": 10, "episodeCount": 10, "totalEpisodeCount": 10, "sizeOnDisk": 21474836480, "percentOfEpisodes": 100}
+    },
+    {
+      "seasonNumber": 2,
+      "monitored": true,
+      "statistics": {"previousAiring": "2016-10-01T00:00:00Z", "episodeFileCount": 10, "episodeCount": 10, "totalEpisodeCount": 10, "sizeOnDisk": 23622320128, "percentOfEpisodes": 100}
+    }
+  ],
+  "id": 7
+}

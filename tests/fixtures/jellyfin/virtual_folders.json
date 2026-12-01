@@ -1,0 +1,25 @@
+[
+  {
+    "Name": "Movies",
+    "Locations": ["/media/movies"],
+    "CollectionType": "movies",
+    "ItemId": "lib-movies"
+  },
+  {
+    "Name": "Movies 4K",
+    "Locations": ["/media/movies-4k"],
+    "CollectionType": "movies",
+    "ItemId": "lib-4k"
+  },
+  {
+    "Name": "Shows",
+    "Locations": ["/media/tv"],
+    "CollectionType": "tvshows",
+    "ItemId": "lib-tv"
+  },
+  {
+    "Name": "Home Videos",
+    "Locations": ["/media/home"],
+    "ItemId": "lib-home"
+  }
+]

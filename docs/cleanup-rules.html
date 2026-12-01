@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleanup Rules</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Two decision ladders side by side, a knob table under them. Ink on paper, outcome hues by role. */
+  --paper: #f7f6f2;
+  --ink: #1d2230;
+  --muted: #5d6474;
+  --line: #d9d6cd;
+  --card: #ffffff;
+  --doubt: #6b7280;
+  --prot: #1f7a63;
+  --never: #b7791f;
+  --review: #b3432b;
+  --accent: #2a4c8f;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #161922; --ink: #e8e6df; --muted: #a2a7b3; --line: #353a47; --card: #1f2330;
+    --doubt: #9aa0ad; --prot: #4cc39f; --never: #e0a84a; --review: #e9765a; --accent: #8fb0f0;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #161922; --ink: #e8e6df; --muted: #a2a7b3; --line: #353a47; --card: #1f2330;
+  --doubt: #9aa0ad; --prot: #4cc39f; --never: #e0a84a; --review: #e9765a; --accent: #8fb0f0;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-body); line-height: 1.45; padding: 32px 16px 56px; }
+main { max-width: 1320px; margin: 0 auto; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 4vw, 44px); margin: 0 0 6px; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-family: var(--font-display); font-weight: 500; font-size: 22px; margin: 0 0 10px; text-wrap: balance; }
+h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.lede { color: var(--muted); max-width: 70ch; margin: 0 0 24px; }
+.lede strong { color: var(--ink); font-weight: 600; }
+.ideas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 0 0 32px; }
+.idea { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.idea b { display: block; margin-bottom: 4px; }
+.idea p { margin: 0; color: var(--muted); font-size: 14px; }
+.ladders { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px; align-items: start; margin-bottom: 36px; }
+figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 12px; overflow-x: auto; }
+figure svg { width: 100%; max-width: 100%; height: auto; display: block; color: var(--ink); }
+figcaption { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; color: var(--muted); margin: 0 0 18px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.num { fill: var(--card); stroke: var(--ink); stroke-width: 1.2; }
+.numtext { font: 500 12px var(--font-mono); fill: var(--ink); }
+.box { fill: var(--paper); stroke: var(--line); stroke-width: 1; }
+.rule { font: 500 13px var(--font-body); fill: var(--ink); }
+.knob { font: 400 11.5px var(--font-mono); fill: var(--accent); }
+.edge { stroke: var(--muted); stroke-width: 1.2; fill: none; color: var(--muted); }
+.edgelabel { font: 400 11px var(--font-body); fill: var(--muted); }
+.pill { fill: var(--c); opacity: 0.16; }
+.pilltext { font: 600 12px var(--font-body); fill: var(--c); }
+.stripe { fill: var(--c); }
+.o-doubt { --c: var(--doubt); }
+.o-prot { --c: var(--prot); }
+.o-never { --c: var(--never); }
+.o-review { --c: var(--review); }
+.tables { display: grid; grid-template-columns: 1fr; gap: 28px; }
+.flags { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+ul.flaglist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+ul.flaglist li { display: grid; grid-template-columns: minmax(150px, auto) 1fr; gap: 10px; font-size: 14px; align-items: baseline; }
+ul.flaglist code { font-family: var(--font-mono); font-size: 12.5px; color: var(--accent); }
+ul.flaglist span { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; padding: 9px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); border-top: 0; }
+td:first-child { font-family: var(--font-mono); font-size: 12.5px; color: var(--accent); white-space: nowrap; }
+td:nth-child(2) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wrap { overflow-x: auto; }
+.note { font-size: 14px; color: var(--muted); max-width: 80ch; margin-top: 14px; }
+.note code { font-family: var(--font-mono); font-size: 12.5px; }
+@media (max-width: 420px) { body { padding: 20px 16px 40px; } figure { padding: 12px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Cleanup Rules</h1>
+<p class="lede">Policy as of 29 November 2026 (decisions 0016 to 0020). Each ladder is read top to bottom: <strong>the first rule that applies decides</strong>, and nothing below it can override. Values in blue are the knobs in <code>policy.yaml</code>. Never played and review cleanup are the candidates that <code>jft mark</code> acts on. The Leaving Soon collection runs a month ahead: <code>jft collection</code> judges with every window one month shorter, so a title appears there a month before it becomes a candidate. Nothing is ever deleted by the toolkit.</p>
+
+<div class="ideas">
+  <div class="idea"><b>Shows are judged as a whole</b><p>A season is kept only while someone is actively watching it. If nobody is, the whole show goes at once, season 1 and specials included. If someone is on season N, that season and the next one stay; the seasons they are past, and the ones further ahead, go. Jellyseerr re-requests the next season as they finish.</p></div>
+  <div class="idea"><b>Actively watching versus watched</b><p>Actively watching is a play inside the 4-month window (one episode is enough by default) or a resume position. Watched, for the history that tells never played from review cleanup, takes 3 episodes; fewer is sampling.</p></div>
+  <div class="idea"><b>Dates come from Radarr and Sonarr</b><p>"Added" is the import date on the download server, never Jellyfin's DateCreated, which is a file timestamp. For a show the grace period runs from its newest download and holds every season.</p></div>
+</div>
+
+<div class="legend">
+  <span class="o-doubt">insufficient data: no verdict, left alone</span>
+  <span class="o-prot">protected: kept</span>
+  <span class="o-never">never played: candidate</span>
+  <span class="o-review">review cleanup: candidate</span>
+</div>
+
+<div class="ladders">
+  <figure>
+    <h2>Movies</h2>
+    <svg viewBox="0 0 620 1142" role="img" aria-label="Movie rules: the rules in order; the first that applies decides" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+<g class="rung o-doubt">
+<circle cx="20" cy="53" r="13" class="num"/>
+<text x="20" y="57" text-anchor="middle" class="numtext">1</text>
+<rect x="42" y="16" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="16" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="38" class="rule">Doubt: no scan or a stale one, missing from</text>
+<text x="58" y="55" class="rule">the server, a failed user, a play with no date</text>
+<text x="58" y="78" class="knob">max_evidence_age_hours 48</text>
+<line x1="394" y1="53" x2="448" y2="53" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="47" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="38" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="58" text-anchor="middle" class="pilltext">insufficient data</text>
+<line x1="218" y1="90" x2="218" y2="117" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="109" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="157" r="13" class="num"/>
+<text x="20" y="161" text-anchor="middle" class="numtext">2</text>
+<rect x="42" y="120" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="120" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="142" class="rule">Keep rule or snooze from jft keep / snooze,</text>
+<text x="58" y="159" class="rule">or the keep tag in Radarr</text>
+<text x="58" y="182" class="knob">radarr_keep_tag keep</text>
+<line x1="394" y1="157" x2="448" y2="157" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="151" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="142" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="162" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="194" x2="218" y2="221" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="213" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="261" r="13" class="num"/>
+<text x="20" y="265" text-anchor="middle" class="numtext">3</text>
+<rect x="42" y="224" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="224" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="246" class="rule">On the watchlist of a user the policy names</text>
+<text x="58" y="286" class="knob">protect_watchlist_users [noah]</text>
+<line x1="394" y1="261" x2="448" y2="261" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="255" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="246" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="266" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="298" x2="218" y2="325" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="317" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="365" r="13" class="num"/>
+<text x="20" y="369" text-anchor="middle" class="numtext">4</text>
+<rect x="42" y="328" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="328" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="350" class="rule">A named user watched it completely, or (partial</text>
+<text x="58" y="367" class="rule">list) started it and never finished</text>
+<text x="58" y="390" class="knob">protect_watched_users [noah] · protect_partially_watched_users [noah]</text>
+<line x1="394" y1="365" x2="448" y2="365" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="359" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="350" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="370" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="402" x2="218" y2="429" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="421" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="469" r="13" class="num"/>
+<text x="20" y="473" text-anchor="middle" class="numtext">5</text>
+<rect x="42" y="432" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="432" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="454" class="rule">Favourited by any in-scope user</text>
+<text x="58" y="494" class="knob">protect_favorites true</text>
+<line x1="394" y1="469" x2="448" y2="469" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="463" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="454" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="474" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="506" x2="218" y2="533" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="525" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="573" r="13" class="num"/>
+<text x="20" y="577" text-anchor="middle" class="numtext">6</text>
+<rect x="42" y="536" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="536" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="558" class="rule">Resume position whose last play is inside</text>
+<text x="58" y="575" class="rule">the window (or has no date)</text>
+<text x="58" y="598" class="knob">protect_in_progress true</text>
+<line x1="394" y1="573" x2="448" y2="573" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="567" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="558" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="578" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="610" x2="218" y2="637" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="629" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="677" r="13" class="num"/>
+<text x="20" y="681" text-anchor="middle" class="numtext">7</text>
+<rect x="42" y="640" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="640" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="662" class="rule">Popular on TMDB: votes or popularity score</text>
+<text x="58" y="679" class="rule">at or above the threshold</text>
+<text x="58" y="702" class="knob">popular_min_votes 13,400 · popular_min_popularity 50</text>
+<line x1="394" y1="677" x2="448" y2="677" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="671" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="662" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="682" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="714" x2="218" y2="741" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="733" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="781" r="13" class="num"/>
+<text x="20" y="785" text-anchor="middle" class="numtext">8</text>
+<rect x="42" y="744" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="744" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="766" class="rule">Added within the grace period</text>
+<text x="58" y="783" class="rule">(Radarr import date)</text>
+<text x="58" y="806" class="knob">unwatched_grace_months 2</text>
+<line x1="394" y1="781" x2="448" y2="781" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="775" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="766" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="786" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="818" x2="218" y2="845" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="837" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="885" r="13" class="num"/>
+<text x="20" y="889" text-anchor="middle" class="numtext">9</text>
+<rect x="42" y="848" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="848" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="870" class="rule">Last play on or after the cutoff</text>
+<text x="58" y="910" class="knob">inactivity_months 4 · uhd_inactivity_months 3</text>
+<line x1="394" y1="885" x2="448" y2="885" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="879" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="870" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="890" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="922" x2="218" y2="949" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="941" class="edgelabel">no</text>
+</g>
+<g class="rung o-never">
+<circle cx="20" cy="989" r="13" class="num"/>
+<text x="20" y="993" text-anchor="middle" class="numtext">10</text>
+<rect x="42" y="952" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="952" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="982" class="rule">No playback by anyone</text>
+<line x1="394" y1="989" x2="448" y2="989" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="983" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="974" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="994" text-anchor="middle" class="pilltext">never played</text>
+<line x1="218" y1="1026" x2="218" y2="1053" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="1045" class="edgelabel">no</text>
+</g>
+<g class="rung o-review">
+<circle cx="20" cy="1093" r="13" class="num"/>
+<text x="20" y="1097" text-anchor="middle" class="numtext">11</text>
+<rect x="42" y="1056" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="1056" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="1086" class="rule">Otherwise: watched, but not since the cutoff</text>
+<line x1="394" y1="1093" x2="448" y2="1093" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="1087" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="1078" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="1098" text-anchor="middle" class="pilltext">review cleanup</text>
+</g>
+</svg>
+    <figcaption>One finding per movie across the HD and 4K Radarr instances. A candidate gets the <code>deletion</code> tag in Radarr on the next <code>jft mark</code>; the owner deletes in Radarr.</figcaption>
+  </figure>
+  <figure>
+    <h2>Seasons</h2>
+    <svg viewBox="0 0 620 1038" role="img" aria-label="Season rules: the rules in order; the first that applies decides" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+<g class="rung o-doubt">
+<circle cx="20" cy="53" r="13" class="num"/>
+<text x="20" y="57" text-anchor="middle" class="numtext">1</text>
+<rect x="42" y="16" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="16" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="38" class="rule">Doubt: the movie list, plus no files in Sonarr,</text>
+<text x="58" y="55" class="rule">files Jellyfin has not indexed, no season number</text>
+<text x="58" y="78" class="knob">max_evidence_age_hours 48</text>
+<line x1="394" y1="53" x2="448" y2="53" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="47" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="38" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="58" text-anchor="middle" class="pilltext">insufficient data</text>
+<line x1="218" y1="90" x2="218" y2="117" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="109" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="157" r="13" class="num"/>
+<text x="20" y="161" text-anchor="middle" class="numtext">2</text>
+<rect x="42" y="120" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="120" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="142" class="rule">Season keep rule or snooze, or the keep tag</text>
+<text x="58" y="159" class="rule">on the series in Sonarr (holds the whole show)</text>
+<text x="58" y="182" class="knob">sonarr_keep_tag keep</text>
+<line x1="394" y1="157" x2="448" y2="157" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="151" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="142" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="162" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="194" x2="218" y2="221" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="213" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="261" r="13" class="num"/>
+<text x="20" y="265" text-anchor="middle" class="numtext">3</text>
+<rect x="42" y="224" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="224" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="246" class="rule">On the watchlist of a user the policy names</text>
+<text x="58" y="263" class="rule">(a watchlisted series holds every season)</text>
+<text x="58" y="286" class="knob">protect_watchlist_users [noah]</text>
+<line x1="394" y1="261" x2="448" y2="261" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="255" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="246" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="266" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="298" x2="218" y2="325" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="317" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="365" r="13" class="num"/>
+<text x="20" y="369" text-anchor="middle" class="numtext">4</text>
+<rect x="42" y="328" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="328" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="350" class="rule">A named user watched every episode, or (partial</text>
+<text x="58" y="367" class="rule">list) started the season and never finished</text>
+<text x="58" y="390" class="knob">protect_watched_users [noah] · protect_partially_watched_users [noah]</text>
+<line x1="394" y1="365" x2="448" y2="365" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="359" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="350" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="370" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="402" x2="218" y2="429" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="421" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="469" r="13" class="num"/>
+<text x="20" y="473" text-anchor="middle" class="numtext">5</text>
+<rect x="42" y="432" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="432" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="454" class="rule">The show&#x27;s newest download is inside the</text>
+<text x="58" y="471" class="rule">grace period (holds the whole show)</text>
+<text x="58" y="494" class="knob">unwatched_grace_months 2</text>
+<line x1="394" y1="469" x2="448" y2="469" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="463" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="454" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="474" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="506" x2="218" y2="533" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="525" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="573" r="13" class="num"/>
+<text x="20" y="577" text-anchor="middle" class="numtext">6</text>
+<rect x="42" y="536" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="536" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="558" class="rule">Popular: the series&#x27; IMDb votes in Sonarr</text>
+<text x="58" y="575" class="rule">(off unless the policy sets a number)</text>
+<text x="58" y="598" class="knob">series_popular_min_votes null</text>
+<line x1="394" y1="573" x2="448" y2="573" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="567" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="558" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="578" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="610" x2="218" y2="637" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="629" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="677" r="13" class="num"/>
+<text x="20" y="681" text-anchor="middle" class="numtext">7</text>
+<rect x="42" y="640" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="640" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="662" class="rule">Someone is actively watching this season:</text>
+<text x="58" y="679" class="rule">a play inside the window, or a resume position</text>
+<text x="58" y="702" class="knob">inactivity_months 4 · active_min_episodes_played 1</text>
+<line x1="394" y1="677" x2="448" y2="677" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="671" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="662" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="682" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="714" x2="218" y2="741" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="733" class="edgelabel">no</text>
+</g>
+<g class="rung o-prot">
+<circle cx="20" cy="781" r="13" class="num"/>
+<text x="20" y="785" text-anchor="middle" class="numtext">8</text>
+<rect x="42" y="744" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="744" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="766" class="rule">Within the seasons kept ahead of a watcher</text>
+<text x="58" y="783" class="rule">(on S2 with 1 ahead: S3 stays), or specials</text>
+<text x="58" y="806" class="knob">seasons_kept_ahead 1</text>
+<line x1="394" y1="781" x2="448" y2="781" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="775" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="766" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="786" text-anchor="middle" class="pilltext">protected</text>
+<line x1="218" y1="818" x2="218" y2="845" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="837" class="edgelabel">no</text>
+</g>
+<g class="rung o-never">
+<circle cx="20" cy="885" r="13" class="num"/>
+<text x="20" y="889" text-anchor="middle" class="numtext">9</text>
+<rect x="42" y="848" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="848" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="870" class="rule">Nobody ever watched it: no one reached the</text>
+<text x="58" y="887" class="rule">episode threshold (sampled_only if someone tried)</text>
+<text x="58" y="910" class="knob">season_min_episodes_played 3</text>
+<line x1="394" y1="885" x2="448" y2="885" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="879" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="870" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="890" text-anchor="middle" class="pilltext">never played</text>
+<line x1="218" y1="922" x2="218" y2="949" class="edge" marker-end="url(#arr)"/>
+<text x="226" y="941" class="edgelabel">no</text>
+</g>
+<g class="rung o-review">
+<circle cx="20" cy="989" r="13" class="num"/>
+<text x="20" y="993" text-anchor="middle" class="numtext">10</text>
+<rect x="42" y="952" width="352" height="74" rx="8" class="box"/>
+<rect x="42" y="952" width="5" height="74" rx="2" class="stripe"/>
+<text x="58" y="974" class="rule">Otherwise: watched once, but the show is idle, every</text>
+<text x="58" y="991" class="rule">watcher is past it, or it is too far ahead of them</text>
+<line x1="394" y1="989" x2="448" y2="989" class="edge" marker-end="url(#arr)"/>
+<text x="423" y="983" text-anchor="middle" class="edgelabel">yes</text>
+<rect x="452" y="974" width="150" height="30" rx="15" class="pill"/>
+<text x="527" y="994" text-anchor="middle" class="pilltext">review cleanup</text>
+</g>
+</svg>
+    <figcaption>One finding per season, but the verdict is the show's: rungs 2 to 4 hold every season of the show, and rungs 5 and 6 draw the line at the earliest season anyone is watching. A candidate season is unmonitored in Sonarr and its series tagged <code>deletion</code> on <code>jft mark --kind seasons</code>; series tagged transcoded or needtranscode, and series unmonitored as a whole, are never touched.</figcaption>
+  </figure>
+</div>
+
+<div class="tables">
+  <section>
+    <h2>The knobs, with today's values</h2>
+    <div class="wrap"><table><thead><tr><th>Key</th><th>Value</th><th>Applies to</th><th>What it does</th></tr></thead><tbody><tr><td>inactivity_months</td><td>4</td><td>Both</td><td>The window: for movies, how long a watched film stays; for shows, how recent a play must be to count as actively watching.</td></tr><tr><td>unwatched_grace_months</td><td>2</td><td>Both</td><td>How long a new addition stays protected. For shows, measured from the show&#x27;s newest download and holding the whole show.</td></tr><tr><td>uhd_inactivity_months</td><td>3</td><td>Movies</td><td>The window for 4K files (height at or above uhd_min_height 2160).</td></tr><tr><td>popular_min_votes</td><td>13,400</td><td>Movies</td><td>TMDB votes; the top 10% of this library.</td></tr><tr><td>popular_min_popularity</td><td>50</td><td>Movies</td><td>TMDB popularity score; either threshold alone protects. null disables.</td></tr><tr><td>series_popular_min_votes</td><td>null</td><td>Seasons</td><td>IMDb votes as Sonarr reports them. Off: a show nobody is watching goes however popular it is. 370,000 was the top 10%.</td></tr><tr><td>active_min_episodes_played</td><td>1</td><td>Seasons</td><td>Episodes played inside the window for a user to count as actively watching (a resume position also counts).</td></tr><tr><td>season_min_episodes_played</td><td>3</td><td>Seasons</td><td>Episodes a user must have played for a season to count as watched in its history, or all of a shorter one.</td></tr><tr><td>seasons_kept_ahead</td><td>1</td><td>Seasons</td><td>Seasons kept after the one a watcher is on. On S2 with 1: S2 and S3 stay, S4 and later go; Jellyseerr re-requests them.</td></tr><tr><td>keep_whole_show_when_watched</td><td>false</td><td>Seasons</td><td>true: anyone actively watching any season keeps the entire show. false: only the watched season plus seasons_kept_ahead stay.</td></tr><tr><td>jellyfin_leaving_soon_collection</td><td>Leaving Soon</td><td>Both</td><td>The Jellyfin collection jft collection fills with what is about to leave; null disables it.</td></tr><tr><td>leaving_soon_warning_months</td><td>1</td><td>Both</td><td>How far ahead of the marks the collection runs: every window is shortened by this, so a title shows up a month before it becomes a candidate.</td></tr><tr><td>large_season_gib</td><td>50</td><td>Seasons</td><td>Flags transcode candidates; changes no verdict.</td></tr><tr><td>protect_watchlist_users</td><td>[noah]</td><td>Both</td><td>Usernames whose watchlist protects: anything on it is never a candidate. Empty switches the rule off.</td></tr><tr><td>protect_watched_users</td><td>[noah]</td><td>Both</td><td>Usernames whose completed watches are kept for good: a movie played through, a season with every episode played.</td></tr><tr><td>protect_partially_watched_users</td><td>[noah]</td><td>Both</td><td>Usernames whose unfinished titles are kept with no time limit: a movie with a resume position, or a season with at least 3 episodes played but not all.</td></tr><tr><td>protect_popular</td><td>true</td><td>Both</td><td>Whether popularity counts at all. false switches the rule off for movies and shows, whatever the vote thresholds say.</td></tr><tr><td>protect_favorites</td><td>true</td><td>Movies</td><td>Switch the favourite rule off. Favourites no longer keep a season; they show as a flag.</td></tr><tr><td>protect_in_progress</td><td>true</td><td>Both</td><td>Movies: the resume rule. Shows: whether a resume position counts as actively watching.</td></tr><tr><td>max_evidence_age_hours</td><td>48</td><td>Both</td><td>Older scans are doubt, not evidence.</td></tr><tr><td>radarr_keep_tag / sonarr_keep_tag</td><td>keep</td><td>Both</td><td>The tag that protects like a keep rule; on a series it holds the whole show.</td></tr></tbody></table></div>
+    <p class="note">Every row is a one-line edit in <code>policy.yaml</code>; <code>jft report</code> and <code>jft report --kind seasons</code> show the effect without touching a server. What needs code rather than a knob: the order of the rungs, the frontier logic itself, undated plays counting as watching, and a delete override for seasons a keep tag protects.</p>
+  </section>
+  <section>
+    <h2>Flags: shown on a finding, never change the verdict</h2>
+    <div class="flags">
+      <div><h3>Movies</h3><ul class="flaglist"><li><code>uhd</code><span>a 4K file, judged on the shorter window</span></li><li><code>multi_version</code><span>more than one file or Radarr row</span></li><li><code>unmanaged</code><span>no Radarr row: added outside Radarr</span></li><li><code>id_mismatch</code><span>Radarr and Jellyfin identified the file differently</span></li><li><code>stale_resume</code><span>a resume position older than the window</span></li><li><code>users_excluded</code><span>the policy leaves some users out</span></li><li><code>date_created_earlier</code><span>Jellyfin&#x27;s DateCreated predates the import by over a month</span></li></ul></div>
+      <div><h3>Seasons</h3><ul class="flaglist"><li><code>large</code><span>over large_season_gib: a transcode candidate</span></li><li><code>sampled</code><span>someone played fewer than the threshold</span></li><li><code>favorited</code><span>a user favourited the series (no longer a protection)</span></li><li><code>stale_resume</code><span>a resume position with no play inside the window</span></li><li><code>unmonitored</code><span>already unmonitored in Sonarr</span></li><li><code>transcoded</code><span>unmonitored on a series tagged transcoded*</span></li><li><code>needtranscode / deletion_tagged</code><span>the series carries that tag</span></li><li><code>episode_count_mismatch</code><span>double-episode files; Jellyfin and Sonarr count differently</span></li><li><code>unmanaged / id_mismatch</code><span>no Sonarr series, or matched by folder name</span></li></ul></div>
+    </div>
+  </section>
+</div>
+</main>
+</body>
+</html>

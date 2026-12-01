@@ -1,0 +1,40 @@
+[
+  {
+    "Name": "admin-user",
+    "ServerId": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "Id": "u-admin",
+    "HasPassword": true,
+    "LastActivityDate": "2026-10-29T21:03:11.5512345Z",
+    "Policy": {
+      "IsAdministrator": true,
+      "IsDisabled": false,
+      "EnableAllFolders": true,
+      "EnabledFolders": []
+    }
+  },
+  {
+    "Name": "family-user",
+    "ServerId": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "Id": "u-family",
+    "HasPassword": true,
+    "LastActivityDate": "2026-10-20T18:44:02.0000000Z",
+    "Policy": {
+      "IsAdministrator": false,
+      "IsDisabled": false,
+      "EnableAllFolders": false,
+      "EnabledFolders": ["lib-movies", "lib-tv"]
+    }
+  },
+  {
+    "Name": "kids-user",
+    "ServerId": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "Id": "u-kids",
+    "HasPassword": false,
+    "Policy": {
+      "IsAdministrator": false,
+      "IsDisabled": true,
+      "EnableAllFolders": false,
+      "EnabledFolders": []
+    }
+  }
+]

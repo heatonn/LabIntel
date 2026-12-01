@@ -1,0 +1,39 @@
+{
+  "Name": "Example Movie",
+  "ServerId": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+  "Id": "m-example",
+  "DateCreated": "2023-06-14T12:34:56.1234567Z",
+  "Container": "mkv",
+  "ProductionYear": 2019,
+  "Path": "/media/movies/Example Movie (2019)/Example Movie (2019).mkv",
+  "ProviderIds": {"Imdb": "tt0000001", "Tmdb": "1"},
+  "IsFolder": false,
+  "Type": "Movie",
+  "LocationType": "FileSystem",
+  "MediaType": "Video",
+  "MediaSources": [
+    {
+      "Protocol": "File",
+      "Id": "src-example",
+      "Path": "/media/movies/Example Movie (2019)/Example Movie (2019).mkv",
+      "Type": "Default",
+      "Container": "mkv",
+      "Size": 19756849152,
+      "Name": "Example Movie (2019)",
+      "MediaStreams": [
+        {"Codec": "hevc", "Type": "Video", "Width": 1920, "Height": 1080, "Index": 0},
+        {"Codec": "eac3", "Type": "Audio", "Language": "eng", "Index": 1},
+        {"Codec": "subrip", "Type": "Subtitle", "Language": "eng", "Index": 2}
+      ]
+    }
+  ],
+  "UserData": {
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 2,
+    "IsFavorite": false,
+    "LastPlayedDate": "2025-11-02T20:14:07.1234567Z",
+    "Played": true,
+    "Key": "1",
+    "ItemId": "m-example"
+  }
+}
