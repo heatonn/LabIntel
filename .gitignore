@@ -1,41 +1,90 @@
-# Secrets
+# Jellyfin Toolkit: what never goes into Git.
+# Rule of thumb: code, tests, fake fixtures, policy and docs are tracked; anything with a
+# key, a real username, a real file path or a copy of server data is not.
+
+# --- Secrets ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
 truenasKey
 truenasKey.pub
 *.key
 *.pem
-.env
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+secrets.*
+credentials.*
 
-# Python
-.venv/
-__pycache__/
-*.pyc
-*.egg-info/
-.pytest_cache/
-.ruff_cache/
-
-# Editor files
-.idea/
-*.recording.jsonl.gz
-
-# Toolkit database
+# --- Server data (usernames, watch history, media paths) --------------------------------
+# The toolkit's database and its SQLite side files
 *.db
 *.db-wal
 *.db-shm
-
-# Jellyfin database copies
+*.db-journal
+*.sqlite
+*.sqlite3
+# Copies of Jellyfin's own database
 jellyfin.db*
-
-# Scan snapshots and saved API responses (contain usernames and media paths)
+# Scan snapshots and saved API responses
 snapshot*.json
 snap*.json
 radarr*.json
-# Report exports (may contain usernames with --include-users)
+sonarr*.json
+# Report exports (usernames with --include-users) and saved dry-run plans
 findings*.csv
 findings*.json
+seasons*.csv
+seasons*.json
+*-dry-run*.txt
 
-# Test media and tools
+# --- Python -----------------------------------------------------------------------------
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+htmlcov/
+pip-wheel-metadata/
+
+# --- Editors and tools ------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*~
+*.recording.jsonl.gz
+.claude/settings.local.json
+
+# --- Operating system -------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.DS_Store
+$RECYCLE.BIN/
+*.lnk
+
+# --- Test media and binaries (the Compression Lab's working area) ------------------------
 testing Grounds/
 *.mkv
 *.mp4
+*.avi
+*.mov
+*.m4v
+*.ts
 *.exe
-*.lnk
+
+# --- Logs and temporary files -----------------------------------------------------------
+*.log
+*.tmp
+*.bak
